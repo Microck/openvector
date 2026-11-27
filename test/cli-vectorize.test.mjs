@@ -7,7 +7,7 @@ import {join,dirname,basename,resolve,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
 import {createGunzip,gunzipSync} from 'node:zlib';
-import {exportSvg} from '../src/svg.mjs';
+import {documentSvg as exportSvg} from './helpers/document-svg.mjs';
 import {exportEps} from '../src/eps.mjs';
 import {exportPdf} from '../src/pdf.mjs';
 import {exportAi} from '../src/ai.mjs';

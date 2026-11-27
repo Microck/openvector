@@ -32,7 +32,7 @@ fn retained_controller_sessions_match_all_successes_and_fatal_random_effects() {
         let input = controller_input(&frame); let before = input.clone();
         let result = session.analyze_image(&input);
         if frame["outcome"] == "empty-peak-fault" {
-            assert!(result.unwrap_err().contains("has no histogram peaks"), "{}", frame["id"]); fatal += 1;
+            assert_eq!(result.unwrap().palette_analysis.features[36..38], [0.0, 0.0], "{}", frame["id"]); fatal += 1;
         } else {
             let mut analyzed = result.unwrap();
             compare_raster(&analyzed.image.source, &frame, "preparedDimensions", "preparedBgra");

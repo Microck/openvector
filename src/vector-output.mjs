@@ -141,6 +141,32 @@ export function walkVectorOutput(geometry, { shapeMode, hiddenSize, hiddenWords,
       writer.cubic(backwards ? reverseCubicPoints(points) : points, startKind, backwards);
     }
   };
+  const emitHole = path => {
+    for (let i = path.length - 1; i >= 0; i--) {
+      const [child, edge] = path[i];
+      emitEdge(child, regions[child].edges[edge], true, i === path.length - 1 ? 2 : 0);
+    }
+  };
+  if (shapeMode && writer.beginCutoutBacking) {
+    const opaque = regions.map((region, i) => region.bgra[3] >= 251 && isOutputRegionVisible(hiddenSize, hiddenWords, i));
+    const clear = new Set();
+    for (const [i, visible] of opaque.entries()) {
+      if (visible) continue;
+      for (let parent = i; parent >= 0 && !clear.has(parent); parent = regions[parent].parent)
+        clear.add(parent);
+    }
+    for (const [i, paths] of holes.entries()) {
+      if (!opaque[i]) continue;
+      for (const path of paths) {
+        if (path.some(([child]) => clear.has(child))) continue;
+        const color = [0, 1, 2].map(channel =>
+          Math.round(path.reduce((sum, [child]) => sum + regions[child].bgra[channel], 0) / path.length));
+        writer.beginCutoutBacking([...color, 255]);
+        emitHole(path);
+        writer.endShape();
+      }
+    }
+  }
   let previousPhase = -1;
   for (let row = 0; row < regions.length; row++) {
     if (onProgress && (row & 3) === 0) {
@@ -157,12 +183,7 @@ export function walkVectorOutput(geometry, { shapeMode, hiddenSize, hiddenWords,
       writer.beginShape(shape.bgra, hasHoles);
       for (const [index, edge] of shape.edges.entries()) emitEdge(region, edge, false, index === 0 ? 1 : 0);
       if (shapeMode !== 0) {
-        for (const path of holes[region]) {
-          for (let index = path.length - 1; index >= 0; index--) {
-            const [child, edge] = path[index];
-            emitEdge(child, regions[child].edges[edge], true, index === path.length - 1 ? 2 : 0);
-          }
-        }
+        for (const path of holes[region]) emitHole(path);
       }
       writer.endShape(shape.bgra, hasHoles);
     }

@@ -67,9 +67,87 @@ fn flags3(parameters: &Value, key: &str) -> Option<[bool; 3]> {
     Some(out)
 }
 
+// When corner detection is the last active phase, the optimizer has never
+// seen the new corner constraints. A straight span between detected corners
+// has zero bending cost on its original grid line. If its adjacent pixels
+// reproduce both region colors exactly, that line also has zero coverage
+// error. Restore only its normal coordinate; other spans remain free.
+fn preserve_exact_boundaries(geometry: &mut Geometry, input: &SmoothContourInput) {
+    let raw = &input.geometry.nodes;
+    let width = input.width as usize;
+    for region in &geometry.regions {
+        let cycle = &region.contour;
+        let Some(first) = cycle.iter().position(|&n| geometry.nodes[n].kind == 3) else {
+            continue;
+        };
+        let mut start = first;
+        for end in first + 1..=first + cycle.len() {
+            let last = cycle[end % cycle.len()];
+            if geometry.nodes[last].kind != 3 {
+                continue;
+            }
+            let span = start..=end;
+            let a = &raw[cycle[start % cycle.len()]];
+            let b = &raw[last];
+            start = end;
+            let vertical = a.x == b.x;
+            if vertical == (a.y == b.y) {
+                continue;
+            }
+            let (fixed, from, to, limit, stride) = if vertical {
+                (a.x, a.y, b.y, input.width, 1)
+            } else {
+                (a.y, a.x, b.x, input.height, width)
+            };
+            if fixed == 0. || fixed == limit as f64 {
+                continue;
+            }
+            let indices = span.map(|i| cycle[i % cycle.len()]);
+            if !indices.clone().all(|i| {
+                if vertical {
+                    raw[i].x == fixed
+                } else {
+                    raw[i].y == fixed
+                }
+            }) {
+                continue;
+            }
+            let exact = (from.min(to) as usize..from.max(to) as usize).all(|along| {
+                let after = if vertical {
+                    along * width + fixed as usize
+                } else {
+                    fixed as usize * width + along
+                };
+                let before = after - stride;
+                input.indices[before] != input.indices[after]
+                    && [before, after].into_iter().all(|pixel| {
+                        input.bgra[4 * pixel..4 * pixel + 4]
+                            == input.geometry.regions[input.indices[pixel] as usize].bgra
+                    })
+            });
+            if !exact {
+                continue;
+            }
+            for i in indices {
+                let node = &mut geometry.nodes[i];
+                if vertical {
+                    node.x = fixed;
+                } else {
+                    node.y = fixed;
+                }
+            }
+        }
+    }
+}
+
 /// Session-owned entry: `next_uniform` is the application's random stream.
 pub fn smooth_contour_geometry(input: &SmoothContourInput, next_uniform: &mut dyn FnMut() -> f64,
-    mut on_progress: Option<&mut SmoothingObserver>) -> Result<SmoothedContours, String> {
+    on_progress: Option<&mut SmoothingObserver>) -> Result<SmoothedContours, String> {
+    smooth_with_corner_policy(input, next_uniform, false, on_progress)
+}
+
+pub(crate) fn smooth_with_corner_policy(input: &SmoothContourInput, next_uniform: &mut dyn FnMut() -> f64,
+    preserve_corner_edges: bool, mut on_progress: Option<&mut SmoothingObserver>) -> Result<SmoothedContours, String> {
     let parameters = input.parameters;
     let enabled = flags3(parameters, "ContourSmoother::is_enabled").ok_or("is_enabled must contain three phase flags.")?;
     let puncture = flags3(parameters, "ContourSmoother::do_puncture_corners").ok_or("do_puncture_corners must contain three phase flags.")?;
@@ -171,6 +249,9 @@ pub fn smooth_contour_geometry(input: &SmoothContourInput, next_uniform: &mut dy
         }
         preceding_budget = preceding_budget.wrapping_add(budgets[phase]);
         cp!(2, progress_counter(preceding_budget), &geometry, &penalty_counts);
+    }
+    if preserve_corner_edges {
+        preserve_exact_boundaries(&mut geometry, input);
     }
     cp!(3, 0, &geometry, &penalty_counts);
     if anti_alias {

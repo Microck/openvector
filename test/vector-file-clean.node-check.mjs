@@ -18,3 +18,17 @@ test('vector file writing handles supported and unsupported destinations',t=>{
   const failed=writeVectorFile(join(directory,'missing','image.svg'),input);
   assert.equal(failed.status,4);assert.ok(failed.error);
 });
+
+test('grouped DXF declares each rounded palette color once', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'openvector-dxf-'));
+  t.after(() => rmSync(directory, {recursive:true, force:true}));
+  const target = join(directory, 'image.dxf');
+  const input = {...rectangle(), layout:'grouped-cutouts', palette:[0,0,1,1, 0,1,0,1]};
+  const write = () => {
+    assert.equal(writeVectorFile(target, input).status, 0);
+    return readFileSync(target, 'utf8');
+  };
+  const expected = write();
+  input.palette.push(0.001, 0, 1, 1);
+  assert.equal(write(), expected);
+});

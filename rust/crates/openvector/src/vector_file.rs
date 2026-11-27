@@ -3,7 +3,6 @@ use crate::ai::serialize_ai;
 use crate::dxf::{serialize_dxf, DxfCurveMode};
 use crate::emf::{serialize_emf, EmfDevice};
 use crate::eps::{serialize_eps, EpsOptions};
-use crate::pdf::serialize_pdf;
 use crate::svg::serialize_svg;
 use crate::vector_output::{VectorOutputError, VectorOutputInput};
 use std::io;
@@ -50,6 +49,7 @@ pub(crate) fn collect_text(serialize: impl FnOnce(&mut dyn TextOutput) -> Result
 
 pub struct VectorFileInput<'a> {
     pub vector: VectorOutputInput<'a>,
+    pub(crate) paints: Option<&'a crate::region_gradient::RegionPaints>,
     pub eps: EpsOptions,
     pub palette: &'a [f32],
     pub dxf_curve_mode: DxfCurveMode,
@@ -57,22 +57,26 @@ pub struct VectorFileInput<'a> {
 }
 impl<'a> VectorFileInput<'a> {
     pub fn new(vector: VectorOutputInput<'a>) -> Self {
-        Self { vector, eps: EpsOptions::default(), palette: &[], dxf_curve_mode: DxfCurveMode::default(), reference_device: None }
+        Self { vector, paints: None, eps: EpsOptions::default(), palette: &[], dxf_curve_mode: DxfCurveMode::default(), reference_device: None }
     }
 }
 #[derive(Debug)]
 pub struct VectorFileResult { pub status: i32, pub error: Option<io::Error> }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Format { Svg, Pdf, Eps, Ai, Dxf, Emf }
+pub(crate) enum Format { Svg, DocumentSvg, Pdf, Eps, Ai, Dxf, Emf }
 impl Format {
-    fn from_path(path: &Path) -> Option<Self> {
+    pub(crate) fn from_path(path: &Path) -> Option<Self> {
         let name = path.as_os_str().as_encoded_bytes();
         [(b".svg".as_slice(), Self::Svg), (b".pdf", Self::Pdf), (b".eps", Self::Eps), (b".ai", Self::Ai), (b".dxf", Self::Dxf), (b".emf", Self::Emf)]
             .into_iter().find_map(|(suffix, format)| name.ends_with(suffix).then_some(format))
     }
+    pub(crate) fn from_document_path(path: &Path) -> Option<Self> {
+        Self::from_path(path).map(|format| if format == Self::Svg { Self::DocumentSvg } else { format })
+    }
     fn serialize<T: TextOutput + BinaryOutput>(self, input: &VectorFileInput<'_>, output: &mut T) -> Result<(), VectorOutputError> {
         match self {
-            Self::Svg => serialize_svg(&input.vector, output), Self::Pdf => serialize_pdf(&input.vector, output),
+            Self::DocumentSvg => crate::document_svg::serialize_painted(&input.vector, input.paints, output),
+            Self::Svg => serialize_svg(&input.vector, output), Self::Pdf => crate::pdf::serialize_painted(&input.vector, input.paints, output),
             Self::Eps => serialize_eps(&input.vector, &input.eps, output), Self::Ai => serialize_ai(&input.vector, output),
             Self::Dxf => serialize_dxf(&input.vector, input.palette, input.dxf_curve_mode, output),
             Self::Emf => {
@@ -203,8 +207,12 @@ pub fn write_vector_file(filename: &Path, input: &VectorFileInput<'_>, progress:
 /// it only if the destination does not exist. Cancellation and failures never
 /// truncate a destination or expose a partially written final file.
 pub fn write_vector_file_safely(filename: &Path, input: &VectorFileInput<'_>, progress: &mut dyn FnMut(i32) -> Result<(), VectorOutputError>) -> Result<VectorFileResult, VectorOutputError> {
+    write_safely(Format::from_path(filename), filename, input, progress)
+}
+
+pub(crate) fn write_safely(format: Option<Format>, filename: &Path, input: &VectorFileInput<'_>, progress: &mut dyn FnMut(i32) -> Result<(), VectorOutputError>) -> Result<VectorFileResult, VectorOutputError> {
     use std::io::{BufWriter, Seek, SeekFrom, Write};
-    let Some(format) = Format::from_path(filename) else { return Ok(VectorFileResult { status: 1, error: None }); };
+    let Some(format) = format else { return Ok(VectorFileResult { status: 1, error: None }); };
     let destination = if filename.is_absolute() { filename.to_path_buf() } else {
         match std::env::current_dir() {
             Ok(cwd) => cwd.join(filename),
@@ -266,7 +274,11 @@ pub fn write_vector_file_safely(filename: &Path, input: &VectorFileInput<'_>, pr
 
 /// Batch admission uses exclusive creation unless preflight explicitly approved replacement.
 pub fn write_vector_file_admitted(filename: &Path, input: &VectorFileInput<'_>, overwrite: bool, progress: &mut dyn FnMut(i32) -> Result<(), VectorOutputError>) -> Result<VectorFileResult, VectorOutputError> {
-    let Some(format) = Format::from_path(filename) else { return Ok(VectorFileResult { status: 1, error: None }); };
+    write_admitted(Format::from_path(filename), filename, input, overwrite, progress)
+}
+
+pub(crate) fn write_admitted(format: Option<Format>, filename: &Path, input: &VectorFileInput<'_>, overwrite: bool, progress: &mut dyn FnMut(i32) -> Result<(), VectorOutputError>) -> Result<VectorFileResult, VectorOutputError> {
+    let Some(format) = format else { return Ok(VectorFileResult { status: 1, error: None }); };
     // Register before opening: there must never be a retained CRT stream whose
     // exit drain could not be installed.
     if EXIT_REGISTERED.is_err() {

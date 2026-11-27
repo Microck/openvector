@@ -480,7 +480,7 @@ fn transparency_mode_entries_and_source_replacement_own_distinct_initialization(
 }
 
 #[gpui::test]
-fn binary_alpha_artwork_defaults_to_white_but_opaque_sources_skip_transparency(cx: &mut gpui::TestAppContext) {
+fn binary_alpha_artwork_preserves_transparency_and_accepts_explicit_white(cx: &mut gpui::TestAppContext) {
     let directory = Directory::new();
     let binary = directory.0.join("binary-alpha-8x8.png");
     image::RgbaImage::from_fn(8, 8, |x, y| image::Rgba(
@@ -494,10 +494,13 @@ fn binary_alpha_artwork_defaults_to_white_but_opaque_sources_skip_transparency(c
         assert_eq!(app.settings.background_mode, -1);
         app.dispatch(Action::Set("category", json!(1)), window, cx);
         assert_eq!(app.wizard.page, Page::Transparency);
+        assert_eq!(app.settings.background_mode, 0);
+        assert_eq!(app.settings.background, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(app.workflows.recommended_background_mode, 0);
+        assert_eq!(app.transparency_initialized, [true, false]);
+        app.dispatch(Action::Set("backgroundMode", json!(1)), window, cx);
         assert_eq!(app.settings.background_mode, 1);
         assert_eq!(app.settings.background, [1.0; 4]);
-        assert_eq!(app.workflows.recommended_background_mode, 1);
-        assert_eq!(app.transparency_initialized, [true, false]);
         let opaque = directory.native_source("fresh-conversion-20261020-00-logo-5x7");
         app.open(opaque, cx); finish(app, cx);
         assert_eq!(app.document.as_ref().unwrap().source_alpha_type, 0);

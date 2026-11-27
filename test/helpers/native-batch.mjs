@@ -1,3 +1,4 @@
+import {assertCapturedDrawing} from './document-svg.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -133,6 +134,6 @@ export function assertApplicationBatchResult(actual,context,began,ended,controls
   const generated=controls.advanced ? controls.paletteMode===1 : controls.paletteMode!==2;
   if (reference.format==='svg'&&generated) for (const name of Object.keys(reference.expectedOutputs))
     reference.expectedOutputs[name]=applicationSvgFixture(Buffer.from(reference.expectedOutputs[name],'base64')).toString('base64');
-  const compare=reference.format==='dxf' ? (observed,expected,name)=>assertDxfDrawing(observed,expected,name) : undefined;
+  const compare=reference.format==='dxf' ? (observed,expected,name)=>assertDxfDrawing(observed,expected,name) : reference.format==='svg' ? assertCapturedDrawing : undefined;
   assertBatchResult(actual,{...context,reference},began,ended,compare);
 }

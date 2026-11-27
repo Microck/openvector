@@ -148,19 +148,155 @@ static FAST_CONSTANTS: LazyLock<FastConstants> = LazyLock::new(|| {
     }
 });
 
+// Evaluate the ordinary direction with 96 fractional bits first. Accept it
+// only if both ends of its error interval round to the same x87 register.
+// Midpoints and angles too small for absolute precision use the full series.
+const Q96: u128 = 1 << 96;
+struct AngleTable {
+    octant: [u128; 33],
+    pi: u128,
+    half_pi: u128,
+}
+static ANGLES: LazyLock<AngleTable> = LazyLock::new(|| {
+    let unit = unit();
+    let c = &*CONSTANTS;
+    let q96 = |v: &BigInt| u128::try_from(v >> (PRECISION - 96)).unwrap();
+    let octant = std::array::from_fn(|i| {
+        let ratio = (&unit * i) >> 5;
+        let angle = if i <= 8 {
+            series(&ratio, PRECISION)
+        } else {
+            let reduced = ((&ratio - (&unit >> 1)) * &unit) / (&unit + (&ratio >> 1));
+            &c.half_angle + series(&reduced, PRECISION)
+        };
+        q96(&angle)
+    });
+    AngleTable {
+        octant,
+        pi: q96(&c.pi),
+        half_pi: q96(&c.half_pi),
+    }
+});
+
+/// Direction estimate for a contour turn that will be stored as f32. The
+/// caller encloses both the angle error and the accumulated rounding error
+/// before accepting a stored turn. This never substitutes for the x87 register.
+pub(crate) fn direction_estimate(y: f64, x: f64) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    static CENTERS: LazyLock<[f64; 33]> =
+        LazyLock::new(|| ANGLES.octant.map(|v| v as f64 / Q96 as f64));
+    if !x.is_finite() || !y.is_finite() { return f64::NAN; }
+    if y == 0.0 || x == 0.0 { return y.atan2(x); }
+    let (ax, ay) = (x.abs(), y.abs());
+    let r = ax.min(ay) / ax.max(ay);
+    let i = (r * 32.0 + 0.5) as usize;
+    let c = i as f64 / 32.0;
+    let t = (r - c) / (1.0 + r * c);
+    let u = t * t;
+    // |t| <= 1/64; the omitted term is below (1/64)^9/9. In
+    // binary64 the reduction, table addition and quadrant adjustments
+    // together cost less than 16 eps in absolute angle.
+    let mut a = CENTERS[i] + t * (1.0 - u * (1.0/3.0 - u * (1.0/5.0 - u/7.0)));
+    if ay > ax { a = FRAC_PI_2 - a; }
+    if x < 0.0 { a = PI - a; }
+    a.copysign(y)
+}
+
+// floor(a*b / 2^96), without a 256-bit product. Operands are below 2*Q96.
+#[inline]
+fn product96(a: u128, b: u128) -> u128 {
+    const MASK: u128 = (1 << 48) - 1;
+    let (ah, al, bh, bl) = (a >> 48, a & MASK, b >> 48, b & MASK);
+    ah * bh + ((ah * bl + al * bh + ((al * bl) >> 48)) >> 48)
+}
+
+// d is in [1,2] and n <= d. Correct the binary64 quotient using its
+// fixed-point residual. The seed error is below 2^47 Q96 units, so the
+// residual correction has less than one unit of floating-point error.
+// Including the product floor and integer conversion costs < 4 units.
+fn quotient96(n: u128, d: u128) -> u128 {
+    let scale = Q96 as f64 / d as f64;
+    let seed = (n as f64 * scale) as u128;
+    let residual = n as i128 - product96(seed, d) as i128;
+    (seed as i128 + (residual as f64 * scale) as i128) as u128
+}
+
+fn rounded_register96(v: u128) -> u128 {
+    let shift = (128 - v.leading_zeros()).saturating_sub(64);
+    if shift == 0 {
+        return v;
+    }
+    let high = v >> shift;
+    let half = 1u128 << (shift - 1);
+    let low = v - (high << shift);
+    (high + u128::from(low > half || (low == half && high & 1 != 0))) << shift
+}
+
+fn certified_magnitude(n: (u64, i32), d: (u64, i32), transpose: bool, negative_x: bool) -> Option<FixedUint> {
+    // Unordered input directions do not guarantee a reduced ratio in [0,1].
+    if n.1 > d.1 || (n.1 == d.1 && n.0 > d.0) {
+        return None;
+    }
+    let normalize = 96 - d.0.ilog2();
+    let numerator = ((n.0 as u128) << normalize)
+        .checked_shr((d.1 - n.1) as u32)
+        .unwrap_or(0);
+    let r = quotient96(numerator, (d.0 as u128) << normalize);
+    let i = ((r + Q96 / 64) >> 91) as usize;
+    let center = i as u128 * (Q96 / 32);
+    // atan(r) - atan(c) = atan((r-c)/(1+r*c)). |t| <= 1/64
+    // apart from quotient rounding. The first omitted term t^17/17 is
+    // below one Q96 unit. Horner products floor by <1 unit at each step.
+    let t = quotient96(r.abs_diff(center), Q96 + ((r * i as u128) >> 5));
+    let t2 = product96(t, t);
+    let mut poly = Q96 / 15;
+    for odd in [13, 11, 9, 7, 5, 3] {
+        poly = Q96 / odd - product96(t2, poly);
+    }
+    let delta = product96(t, Q96 - product96(t2, poly));
+    let table = &*ANGLES;
+    let mut a = if r < center {
+        table.octant[i] - delta
+    } else {
+        table.octant[i] + delta
+    };
+    if transpose {
+        a = table.half_pi - a;
+    }
+    if negative_x {
+        a = table.pi - a;
+    }
+    // Normalizing the numerator costs <1 unit; the two quotient errors
+    // contribute <10. Table truncation, the polynomial and both quadrant
+    // constants contribute <16 more. The 192-bit reference's truncations
+    // are below one Q96 unit. Enclose all of them before rounding.
+    let lo = rounded_register96(a.checked_sub(64)?);
+    if lo != rounded_register96(a + 64) {
+        return None;
+    }
+    FixedUint::from_slice(&[lo as u64, (lo >> 64) as u64])?.shl(PRECISION - 96)
+}
+
 /// `contour_angle_step` with every value held in `FixedUint`, for the common
 /// case: no extra precision, so the working precision is `PRECISION` and the
 /// ratio, the reduced tangent and the angle all stay under `2^192`.
 ///
-/// The operations are the reference's, in its order, with its truncation
-/// points: `shift` places the numerator's significand at the working
-/// precision, the division by the denominator's significand truncates, the
-/// quarter-turn branch reduces the tangent the same way (and its numerator can
-/// be negative, so the sign is carried beside the magnitude), and the sum is
-/// signed against `half_pi` and `pi` at the end. Returns `None` if any value
-/// would not fit, and the caller runs the arbitrary-precision path instead.
+/// Both evaluators return the same rounded register. Subtract the previous
+/// stored angle from that register, not from its double conversion.
 fn angle_step_fixed(numerator: (u64, i32), denominator: (u64, i32), transpose: bool, negative_x: bool, negative_y: bool,
     previous_angle: f64) -> Option<AngleStep> {
+    let register = if let Some(magnitude) = certified_magnitude(numerator, denominator, transpose, negative_x) {
+        SignedFixed::new(magnitude, negative_y)
+    } else {
+        full_register(numerator, denominator, transpose, negative_x, negative_y)?
+    };
+    let previous = FixedUint::from_f64_fixed(previous_angle, PRECISION)?;
+    let previous = SignedFixed::new(previous, previous_angle < 0.0);
+    let difference = register.sub(&previous)?.round_significand(53)?;
+    Some(AngleStep { angle: register.to_f64(-(PRECISION as i64))?, difference: difference.to_f64(-(PRECISION as i64))? })
+}
+
+fn full_register(numerator: (u64, i32), denominator: (u64, i32), transpose: bool, negative_x: bool, negative_y: bool) -> Option<SignedFixed> {
     let fast = &*FAST_CONSTANTS;
     let shift = PRECISION as i64 + (numerator.1 - denominator.1) as i64;
     let significand = FixedUint::from_u64(numerator.0);
@@ -180,13 +316,7 @@ fn angle_step_fixed(numerator: (u64, i32), denominator: (u64, i32), transpose: b
     if transpose { angle = SignedFixed::from_uint(fast.half_pi).sub(&angle)?; }
     if negative_x { angle = SignedFixed::from_uint(fast.pi).sub(&angle)?; }
     if negative_y { angle = angle.neg(); }
-    let register = angle.round_significand(64)?;
-    // The one input that can leave the fixed domain: a previous angle whose fixed-point
-    // value needs more than the type holds. The caller then runs the BigInt path.
-    let previous = FixedUint::from_f64_fixed(previous_angle, PRECISION)?;
-    let previous = SignedFixed::new(previous, previous_angle < 0.0);
-    let difference = register.sub(&previous)?.round_significand(53)?;
-    Some(AngleStep { angle: register.to_f64(-(PRECISION as i64))?, difference: difference.to_f64(-(PRECISION as i64))? })
+    angle.round_significand(64)
 }
 
 /// The axis directions' following double subtraction, in the stack
@@ -435,6 +565,33 @@ mod angle_equivalence {
             assert!(angle_step_fixed(numerator, denominator, transpose, x < 0.0, y < 0.0, 0.0).is_some(),
                 "fast arm declined y={y} x={x}");
         }
+    }
+
+    #[test]
+    fn certified_register_matches_full_precision_at_table_boundaries() {
+        let mut seed = 0x803d_9a72_f214_9131u64;
+        let mut accepted = 0;
+        let mut declined = 0;
+        for i in 0..24_000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let ratio = match i % 3 {
+                0 => {
+                    let boundary = ((2 * (i % 32) + 1) as f64) / 64.;
+                    f64::from_bits(boundary.to_bits() + (seed & 255) - 128)
+                }
+                1 => f64::from_bits((1022 - seed % 56) << 52 | (seed & ((1 << 52)-1))),
+                _ => (seed >> 11) as f64 * 2f64.powi(-53),
+            };
+            let n = binary_parts(ratio);
+            let d = binary_parts(1.);
+            let transpose = i & 4 != 0;
+            let negative_x = i & 8 != 0;
+            if let Some(reg) = certified_magnitude(n,d,transpose,negative_x) {
+                assert_eq!(SignedFixed::from_uint(reg),full_register(n,d,transpose,negative_x,false).unwrap());
+                accepted += 1;
+            } else { declined += 1; }
+        }
+        assert!(accepted > 16_000 && declined > 0);
     }
 
     #[test]

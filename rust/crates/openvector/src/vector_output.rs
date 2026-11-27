@@ -207,6 +207,10 @@ pub trait VectorWriter {
     fn begin_group(&mut self, _bgra: &[u8; 4]) -> Result<(), Self::Error> { Ok(()) }
     fn end_group(&mut self, _bgra: &[u8; 4]) -> Result<(), Self::Error> { Ok(()) }
     fn begin_shape(&mut self, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error>;
+    fn begin_region(&mut self, _region: usize, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error> {
+        self.begin_shape(bgra, has_holes)
+    }
+    fn begin_cutout_backing(&mut self, bgra: &[u8; 4]) -> Result<(), Self::Error> { self.begin_shape(bgra, false) }
     fn end_shape(&mut self, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error>;
     fn line(&mut self, start: &FitNode, end: &FitNode, start_kind: u8) -> Result<(), Self::Error>;
     /// Oriented points, start kind, then the native direction flag.
@@ -284,7 +288,7 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
                 let count = path.len() as u64;
                 let [blue, green, red] = sums.map(|sum| ((sum + count / 2) / count) as u8);
                 let color = [blue, green, red, 255];
-                writer.begin_shape(&color, false)?;
+                writer.begin_cutout_backing(&color)?;
                 emit_hole(writer, path)?;
                 writer.end_shape(&color, false)?;
             }
@@ -304,7 +308,7 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
         if shape_mode == 2 && (flag == 0 || flag == 2) { writer.begin_group(&shape.bgra)?; }
         if is_output_region_visible(options.hidden_size, &options.hidden_words, region) {
             let has_holes = shape_mode != 0 && !holes[region].is_empty();
-            writer.begin_shape(&shape.bgra, has_holes)?;
+            writer.begin_region(region, &shape.bgra, has_holes)?;
             for (index, edge) in shape.edges.iter().enumerate() {
                 emit_edge(writer, region, edge, false, if index == 0 { START_OUTER } else { START_CONTINUE })?;
             }

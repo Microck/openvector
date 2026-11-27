@@ -2,6 +2,41 @@ use openvector::{image_document::ImageDocument, palette::CoreSession};
 use serde_json::{json, Value};
 
 #[test]
+fn automatic_shading_is_exported_by_region_and_replaced_on_edit() {
+    use openvector::export_options::ExportOptions;
+    let mut doc = ImageDocument::new(CoreSession::default());
+    let pixels: Vec<_> = (0..128*96).flat_map(|i| {
+        let x = (i % 128) as u8;
+        [80, 60 + x/2, 20 + x, 255]
+    }).collect();
+    doc.set_source(128, 96, &pixels, false, 0.).unwrap();
+    let auto = doc.run_automatic(&json!({"extension":".png"})).unwrap();
+    let opts = ExportOptions::default();
+    let svg = doc.export_svg(&opts).unwrap();
+    assert!(svg.contains("<linearGradient"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shading.svg");
+    assert_eq!(doc.save_vector_file(&path, &opts, None).unwrap().status, 0);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), svg);
+    let pdf = doc.export_pdf(&opts).unwrap();
+    let path = dir.path().join("shading.pdf");
+    assert_eq!(doc.save_vector_file(&path, &opts, None).unwrap().status, 0);
+    assert_eq!(std::fs::read(path).unwrap(), pdf);
+    assert_eq!(String::from_utf8_lossy(&pdf).matches("/ShadingType 2").count(),
+        svg.matches("<linearGradient").count());
+    doc.begin_editing_for_output().unwrap();
+    for gesture in [
+        json!({"phase":"select","tool":"pencil"}),
+        json!({"phase":"color","color":[1.,0.,0.,1.]}),
+        json!({"phase":"press","point":[12,12],"buttons":1}),
+        json!({"phase":"release","point":[12,12],"buttons":0}),
+    ] { doc.grouped_gesture(&gesture).unwrap(); }
+    doc.finish_editing(&Value::Object(auto.settings.to_json()), None).unwrap();
+    assert!(!doc.export_svg(&opts).unwrap().contains("<linearGradient"));
+    assert!(!String::from_utf8_lossy(&doc.export_pdf(&opts).unwrap()).contains("/Shading"));
+}
+
+#[test]
 fn regenerated_palette_is_marked_by_the_gui_selection_path() {
     let mut pixels = vec![0u8; 48 * 48 * 4];
     for y in 8..40 { for x in 8..40 {

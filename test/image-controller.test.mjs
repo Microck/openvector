@@ -32,7 +32,7 @@ test('session image analysis matches complete native controllers and fatal rando
     assert.equal(session.randomState, frame.initialRandomState, frame.id);
     const input = imageInput(frame), before = structuredClone(input);
     if (frame.outcome === 'empty-peak-fault') {
-      assert.throws(() => session.analyzeImage(input), /has no histogram peaks/, frame.id);
+      assert.deepEqual(Array.from(session.analyzeImage(input).paletteAnalysis.features.slice(36, 38)), [0, 0], frame.id);
       fatal++;
     } else {
       const analyzed = session.analyzeImage(input), { source, working } = analyzed.image;
@@ -125,12 +125,14 @@ test('analyze-image CLI matches native summaries from stdin and a path with spac
   assert.equal(checked, 2);
 });
 
-test('analyze-image CLI reports native empty-peak failure and invalid input without partial JSON', async () => {
+test('analyze-image CLI completes empty-peak images and rejects invalid input without partial JSON', async () => {
   for await (const frame of frames()) {
     if (frame.outcome !== 'empty-peak-fault' || frame.initialRandomState !== 1) continue;
     const input = imageInput(frame); input.bgra = Array.from(input.bgra);
     const run = spawnSync(process.execPath, [cli,'analyze-image','-'], { encoding:'utf8',input:JSON.stringify(input) });
-    assert.equal(run.status, 1); assert.equal(run.stdout, ''); assert.match(run.stderr, /has no histogram peaks/);
+    assert.equal(run.status, 0, run.stderr);
+    const reference = new CoreSession().analyzeImage(input);
+    assert.deepEqual(JSON.parse(run.stdout).paletteClassification, reference.paletteAnalysis.classification);
   }
   for (const args of [['analyze-image','-'],['analyze-image','-','extra']]) {
     const run = spawnSync(process.execPath, [cli,...args], { encoding:'utf8',input:'{}' });

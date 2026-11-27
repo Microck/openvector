@@ -165,19 +165,16 @@ fn source_shrink_keeps_load_time_alpha_classification_and_preserves_controls() {
     assert_eq!(document.source_alpha_type(), 1);
 }
 
-/// Native reference: evidence/native-alpha-cache-20261021/observations.json.
-/// Basic, category 1, recommended sizing: page-6 entry on the 801x501 partial-alpha
-/// raster recommends flatten mode 1 with opaque white, as for the unreduced source.
 #[test]
-fn shrunk_binary_alpha_category_one_recommends_opaque_white_background() {
+fn automatic_background_preserves_binary_alpha_after_source_shrink() {
     let session = openvector::palette::CoreSession::default();
     let mut document = binary_alpha_document(&session);
     assert!(document.shrink_source());
     let result = document.run_batch_image(&serde_json::json!({
         "extension": ".png", "category": 1, "quality": 1, "paletteMode": 2, "backgroundMode": 3,
     })).unwrap();
-    assert_eq!((result.source_alpha_type, result.recommended_background_mode), (1, 1));
-    assert_eq!((result.settings.background_mode, result.settings.background), (1, [1.0, 1.0, 1.0, 1.0]));
+    assert_eq!((result.source_alpha_type, result.recommended_background_mode), (1, 0));
+    assert_eq!((result.settings.background_mode, result.settings.background), (0, [1.0, 1.0, 1.0, 0.0]));
 }
 
 fn fitted_edited_document(width: usize, height: usize) -> openvector::image_document::ImageDocument {

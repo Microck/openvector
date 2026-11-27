@@ -1,5 +1,5 @@
 //! Native document cache, live core and controller lifetimes.
-use crate::{document_controls::*,palette::{CoreSession,PreparedPaletteAnalysis,AnalysisControls,AnalyzedPalette},image_resize::{OwnedImage,reduce_working_image},image_pipeline::{prepare_original_image,analyze_prepared_image,ImageState,AnalyzedImage},image_preparation::{composite_source_image,filter_prepared_image},settings::{resolve_parameters,NUMERIC_DATA},segmentation_state::{SegmentationState,SegmentationSnapshot},region_data::Raster,contours::{Geometry,ContourInput,extract_contours},contour_smoothing::{SmoothedContours,SmoothContourInput,smooth_contour_geometry},contour_fitting::{ContourFitter,FittedGeometry,FitterSnapshot,FittingParameters},vector_output::{OutputShapes,assemble_output_shapes},segmentation_editor::{SegmentationEditor,EditorSnapshot,EditorCheckpoint},background_editor::{BackgroundEditor,BackgroundSnapshot},editor_input::EditorPointer};
+use crate::{document_controls::*,palette::{CoreSession,PreparedPaletteAnalysis,AnalysisControls,AnalyzedPalette},image_resize::{OwnedImage,reduce_working_image},image_pipeline::{prepare_original_image,analyze_prepared_image,ImageState,AnalyzedImage},image_preparation::{composite_source_image,filter_prepared_image},settings::{resolve_parameters,NUMERIC_DATA},segmentation_state::{SegmentationState,SegmentationSnapshot},region_data::Raster,contours::{Geometry,ContourInput,extract_contours},contour_smoothing::{SmoothedContours,SmoothContourInput,smooth_with_corner_policy},contour_fitting::{ContourFitter,FittedGeometry,FitterSnapshot,FittingParameters},vector_output::{OutputShapes,assemble_output_shapes},segmentation_editor::{SegmentationEditor,EditorSnapshot,EditorCheckpoint},background_editor::{BackgroundEditor,BackgroundSnapshot},editor_input::EditorPointer};
 use serde_json::{Value,json};
 use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
 /// Reserved callback control signal, equivalent to requesting cancellation at
@@ -16,7 +16,7 @@ pub struct DocumentClassification{pub category:i32,pub quality:i32,pub palette_m
 #[derive(Clone,Debug,Default)]
 pub struct StageKeys{pub palette:String,pub reserved_c0:String,pub segmentation:String,pub segmentation_edits:String,pub smoothing:String,pub fitting:String}
 #[derive(Clone,Debug)]
-pub struct DocumentFitting{pub complete:bool,pub geometry:FittedGeometry,pub cubic_availability:Vec<u8>,pub output_chains:Option<OutputShapes>}
+pub struct DocumentFitting{pub complete:bool,pub geometry:FittedGeometry,pub cubic_availability:Vec<u8>,pub output_chains:Option<OutputShapes>,pub paints:crate::region_gradient::RegionPaints}
 /// Host-supplied output sizing, clock text and device metrics; omitted values
 /// retain the serializer's native defaults.
 #[derive(Clone,Debug,Default)]
@@ -33,12 +33,135 @@ pub struct AutomaticSelection{pub settings:DocumentSettings,pub palette_count:Op
 pub type DocumentStageObserver<'a>=dyn FnMut(&str,&TaskResult,&AutomaticSelection)->Result<(),String>+'a;
 #[derive(Clone,Debug)]
 pub struct AutomaticResult{pub settings:DocumentSettings,pub palette_count:Option<usize>,pub source_alpha_type:u8,pub recommended_background_mode:i32,pub state:DocumentSnapshot}
-pub struct ImageDocument{session:CoreSession,state:DocumentSnapshot,candidates:Vec<Option<AnalyzedPalette>>,shadowing:bool,cluster_colors:bool,shadow_control:Option<i32>,source_alpha_type:Option<u8>,cancel:Arc<AtomicBool>,fitter:Option<ContourFitter>,region_identity:u64,fitter_identity:u64,region_palette:Option<Vec<f32>>,editor:Option<SegmentationEditor>,committed_editing:Option<EditorCheckpoint>,background:BackgroundEditor,pointer:EditorPointer,automatic_premultiplied_colors:bool,segmentation_palette_premultiplied:bool,automatic_palettes:Vec<(i32,Vec<f32>)>}
+pub struct ImageDocument{session:CoreSession,state:DocumentSnapshot,palette_raster:Arc<OwnedImage>,candidates:Vec<Option<AnalyzedPalette>>,shadowing:bool,cluster_colors:bool,shadow_control:Option<i32>,source_alpha_type:Option<u8>,cancel:Arc<AtomicBool>,fitter:Option<ContourFitter>,region_identity:u64,fitter_identity:u64,region_palette:Option<Vec<f32>>,editor:Option<SegmentationEditor>,committed_editing:Option<EditorCheckpoint>,background:BackgroundEditor,pointer:EditorPointer,automatic_premultiplied_colors:bool,segmentation_palette_premultiplied:bool,automatic_palettes:Vec<(i32,Vec<f32>)>}
+fn palette_bytes(palette: &[f32]) -> Vec<[u8; 4]> {
+    palette.as_chunks::<4>().0.iter()
+        .map(|c| std::array::from_fn(|i| (c[i] * 255.).round() as u8)).collect()
+}
+
+/// Edge pixels can legitimately fall between palette entries. Count a mismatch
+/// only when coverage cannot explain its color, or every palette entry misses
+/// by more than the local contrast plus one byte. A majority keeps small details from switching
+/// a mostly flat drawing to an unrestricted palette.
+fn fixed_palette_misses_shading(image: &OwnedImage, palette: &[f32]) -> bool {
+    let colors = palette_bytes(palette);
+    // At an opaque pixel each channel and its complement must be attainable
+    // from a coverage-weighted mixture of the premultiplied palette entries.
+    let mut lower = [255; 3];
+    let mut upper = [0; 3];
+    for color in &colors {
+        for channel in 0..3 {
+            lower[channel] = lower[channel].min(color[channel].saturating_add(255 - color[3]));
+            upper[channel] = upper[channel].max(color[channel]);
+        }
+    }
+    let (mut missed, mut visible) = (0usize, 0usize);
+    for y in 1..image.height.saturating_sub(1) {
+        for x in 1..image.width.saturating_sub(1) {
+            let index = y * image.width + x;
+            let pixel = &image.bgra[4 * index..4 * index + 4];
+            if pixel[3] == 0 { continue; }
+            visible += 1;
+            if pixel[3] != 255 { continue; }
+            // Allow two percent for palette quantization near the color bounds.
+            if (0..3).any(|ch| pixel[ch].saturating_add(5) < lower[ch]
+                || pixel[ch] > upper[ch].saturating_add(5)) {
+                missed += 1;
+                continue;
+            }
+            let contrast = [index - 1, index + 1, index - image.width, index + image.width]
+                .into_iter().flat_map(|n| pixel.iter().zip(&image.bgra[4*n..4*n+4]))
+                .map(|(a,b)| a.abs_diff(*b)).max().unwrap_or(0);
+            let tolerance = contrast.saturating_add(1);
+            if !colors.iter().any(|c| c.iter().zip(pixel).all(|(a,b)| a.abs_diff(*b) <= tolerance)) {
+                missed += 1;
+            }
+        }
+        let remaining = (image.height - 2 - y) * image.width.saturating_sub(2);
+        let covered = visible - missed;
+        if missed > covered + remaining { return true; }
+        if covered >= missed + remaining { return false; }
+    }
+    missed > visible / 2
+}
+/// A palette with enough entries can reproduce this raster without quantization.
+fn exact_palette_replacement(image: &OwnedImage, palette: &[f32]) -> Option<Vec<f32>> {
+    let current = palette_bytes(palette);
+    let mut observed = Vec::new();
+    for &pixel in image.bgra.as_chunks::<4>().0 {
+        if !observed.contains(&pixel) {
+            if observed.len() == current.len() { return None; }
+            observed.push(pixel);
+        }
+    }
+    let mut missing = observed.iter().filter(|c| !current.contains(c)).peekable();
+    missing.peek()?;
+    let mut replacement = palette.to_vec();
+    for (i, color) in current.iter().enumerate() {
+        if !observed.contains(color) || current[..i].contains(color) {
+            let Some(ink) = missing.next() else { break };
+            replacement[4*i..4*i+4].copy_from_slice(&ink.map(|b| f32::from(b) / 255.));
+        }
+    }
+    Some(replacement)
+}
+/// An antialiased fringe may map to transparent. Add paint only when an entire
+/// connected feature would disappear and its reconstruction pays for the color.
+fn missing_visible_ink(image: &OwnedImage, palette: &[f32], color_cost: f64) -> Option<[u8; 4]> {
+    const VISIBILITY_FLOOR: u8 = 10; // Separate visible features across faint antialiasing fringes.
+    if !palette.as_chunks::<4>().0.iter().any(|c| c[3] == 0.) { return None; }
+
+    let colors = palette_bytes(palette);
+    let distance = |a: &[u8; 4], b: &[u8; 4]| -> u32 {
+        a.iter().zip(b).map(|(&a, &b)| u32::from(a.abs_diff(b)).pow(2)).sum()
+    };
+    let pixels = image.bgra.as_chunks::<4>().0;
+    let support: Vec<i32> = pixels.iter().map(|px| i32::from(px[3] > VISIBILITY_FLOOR)).collect();
+    let (labels, regions) = crate::region_data::rebuild_connected_regions(image.width, &image.bgra, &support, None);
+    let mut represented = vec![false; regions.len()];
+    for (px, &label) in pixels.iter().zip(&labels) {
+        let present = &mut represented[label as usize];
+        if px[3] > VISIBILITY_FLOOR && !*present {
+            let nearest = colors.iter().min_by_key(|c| distance(px, c)).unwrap();
+            *present = nearest[3] > VISIBILITY_FLOOR;
+        }
+    }
+
+    let mut lost = std::collections::BTreeMap::<[u8; 4], u64>::new();
+    for (px, &label) in pixels.iter().zip(&labels) {
+        if px[3] > VISIBILITY_FLOOR && !represented[label as usize] {
+            *lost.entry(*px).or_default() += 1;
+        }
+    }
+    let (&ink, _) = lost.iter().max_by_key(|(px, n)| **n * u64::from(px[3]).pow(2))?;
+    let mut total_error = 0u64;
+    let mut recovered_error = 0u64;
+    for (px, &label) in pixels.iter().zip(&labels) {
+        if px[3] == 0 { continue; }
+        let error = colors.iter().map(|c| distance(px, c)).min().unwrap();
+        total_error += u64::from(error);
+        if !represented[label as usize] {
+            recovered_error += u64::from(error.saturating_sub(distance(px, &ink)));
+        }
+    }
+    // Use the palette scorer's log-error units for normalized BGRA channels.
+    let log_error = |s: u64| (1. + s as f64 / 65025.).log10();
+    (log_error(total_error) - log_error(total_error - recovered_error) > color_cost).then_some(ink)
+}
+fn presentation_color(mut bgra:[u8;4],premultiplied:bool)->[u8;4] {
+    if premultiplied {
+        let alpha=u32::from(bgra[3]);
+        for channel in &mut bgra[..3] {
+            *channel = (u32::from(*channel) * 255 + alpha / 2).checked_div(alpha).unwrap_or(0).min(255) as u8;
+        }
+    }
+    bgra
+}
 impl ImageDocument{
     pub fn new(session:CoreSession)->Self{
         let mut parameters=NUMERIC_DATA["constructor"].clone();parameters["usePalette"]=json!(false);parameters["shadowing"]=json!(true);parameters["clusterColors"]=json!(true);
         let state=DocumentSnapshot{original:OwnedImage::default(),source:OwnedImage::default(),working:OwnedImage::default(),settings:DocumentSettings::default(),classification:DocumentClassification{category:-1,..Default::default()},parameters,stage_keys:StageKeys::default(),completed:[0;25],scores:[1e10;25],palettes:vec![Vec::new();25],segmentation:None,contours:None,smoothing:None,fitting:None,processed:false,status:0,progress:0,cancelled:false,random_state:session.random_state()};
-        Self{session,state,candidates:vec![None;25],shadowing:true,cluster_colors:true,shadow_control:None,source_alpha_type:None,cancel:Arc::new(AtomicBool::new(false)),fitter:None,region_identity:0,fitter_identity:0,region_palette:None,editor:None,committed_editing:None,background:BackgroundEditor::default(),pointer:EditorPointer{previous_point:[-1.0,-1.0]},automatic_premultiplied_colors:false,segmentation_palette_premultiplied:false,automatic_palettes:Vec::new()}
+        Self{session,state,palette_raster:Arc::default(),candidates:vec![None;25],shadowing:true,cluster_colors:true,shadow_control:None,source_alpha_type:None,cancel:Arc::new(AtomicBool::new(false)),fitter:None,region_identity:0,fitter_identity:0,region_palette:None,editor:None,committed_editing:None,background:BackgroundEditor::default(),pointer:EditorPointer{previous_point:[-1.0,-1.0]},automatic_premultiplied_colors:false,segmentation_palette_premultiplied:false,automatic_palettes:Vec::new()}
     }
     pub fn snapshot(&self)->DocumentSnapshot{self.refresh_snapshot(self.state.clone())}
     /// Stage observers can change shared cancellation or random state without
@@ -54,10 +177,7 @@ impl ImageDocument{
         if !self.automatic_premultiplied_colors { return Some(std::borrow::Cow::Borrowed(geometry)); }
         let mut straight=geometry.clone();
         for region in &mut straight.regions {
-            let alpha=region.bgra[3] as u32;
-            for channel in &mut region.bgra[..3] {
-                *channel=if alpha==0 {0} else {(((*channel as u32)*255+alpha/2)/alpha).min(255) as u8};
-            }
+            region.bgra=presentation_color(region.bgra,true);
         }
         Some(std::borrow::Cow::Owned(straight))
     }
@@ -151,11 +271,15 @@ impl ImageDocument{
     }
     pub fn analyze(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;let (lower,last)=Self::palette_range(input)?;self.analyze_settings(settings,lower,last,observer)?;Ok(self.snapshot())}
     fn analyze_settings(&mut self,settings:DocumentSettings,lower:usize,last:usize,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{let parameters=Self::parameters(&settings,"palette")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document analysis needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_palette_key(&settings);let changed=key!=self.state.stage_keys.palette;if changed{self.state.completed.fill(0)}self.state.stage_keys.palette=key;let work=changed||(lower..=last).any(|n|self.state.completed[n]==0);
-        if work{self.prepare_source(&settings)?;let source=&self.state.source;self.state.working=reduce_working_image(source.width,source.height,&source.bgra,self.state.parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0),true);let prepared=PreparedPaletteAnalysis::from_prepared(&self.state.working.bgra,self.palette_controls());let session=self.session.clone();let pixels=self.state.working.bgra.clone();
-            for count in lower..=last{if self.state.completed[count]!=0{continue}let candidate=prepared.evaluate(&session,&pixels,count,Some(&mut|iteration,palette,indices|{let width=self.state.working.width;let height=self.state.working.height;let map=self.state.segmentation.get_or_insert_with(||SegmentationSnapshot{width,height,indices:None,palette:Vec::new(),counts:Vec::new(),color_indices:Vec::new()});if map.width!=width||map.height!=height{map.indices=None}map.width=width;map.height=height;map.palette=palette.to_vec();if let Some(indices)=indices{map.indices=Some(indices.to_vec())}let fraction=((iteration as f64*5.0*0.04).min(1.0)+(count-lower) as f64)*(1.0/(last-lower+1) as f64);self.notify(DocumentProgress{stage:"palette",phase:0,substep:0,counter:iteration as i32,fraction,percent:(fraction*100.0+0.5).trunc() as i32,color_count:Some(count),iteration:Some(iteration)},&mut observer)}))?;
+        if work{self.prepare_source(&settings)?;let source=&self.state.source;self.state.working=reduce_working_image(source.width,source.height,&source.bgra,self.state.parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0),true);let prepared=PreparedPaletteAnalysis::from_prepared(&self.state.working.bgra,self.palette_controls());let session=self.session.clone();// Keep candidate colors tied to the raster they were measured on. Later
+            // stages replace the working image while palette candidates stay cached.
+            self.palette_raster = Arc::new(self.state.working.clone());
+            let raster = Arc::clone(&self.palette_raster);
+            let pixels = raster.bgra.as_slice();
+            for count in lower..=last{if self.state.completed[count]!=0{continue}let candidate=prepared.evaluate(&session,pixels,count,Some(&mut|iteration,palette,indices|{let width=self.state.working.width;let height=self.state.working.height;let map=self.state.segmentation.get_or_insert_with(||SegmentationSnapshot{width,height,indices:None,palette:Vec::new(),counts:Vec::new(),color_indices:Vec::new()});if map.width!=width||map.height!=height{map.indices=None}map.width=width;map.height=height;map.palette=palette.to_vec();if let Some(indices)=indices{map.indices=Some(indices.to_vec())}let fraction=((iteration as f64*5.0*0.04).min(1.0)+(count-lower) as f64)*(1.0/(last-lower+1) as f64);self.notify(DocumentProgress{stage:"palette",phase:0,substep:0,counter:iteration as i32,fraction,percent:(fraction*100.0+0.5).trunc() as i32,color_count:Some(count),iteration:Some(iteration)},&mut observer)}))?;
                 let map=self.state.segmentation.as_mut().expect("refinement publishes live map");map.indices=Some(candidate.generated.indices.clone());map.palette=candidate.generated.palette.clone();self.state.palettes[count]=candidate.generated.palette.chunks_exact(4).flat_map(|c|c.iter().rev().copied()).collect();self.state.scores[count]=candidate.score.total;self.state.completed[count]=1;self.candidates[count]=Some(candidate);
             }
-            if lower==2&&last==12{let candidates:Vec<_>=self.candidates[2..13].iter().map(|c|c.as_ref().expect("completed palette").clone()).collect();let (_,classification)=prepared.classify(&pixels,&candidates)?;let mut minimum=lower;let mut minimum_score=self.state.scores[lower];for count in lower..25{if self.state.scores[count]<minimum_score{minimum=count;minimum_score=self.state.scores[count]}self.state.scores[count]=1.0}if classification.mode==2{self.state.scores[minimum]=0.75}else{self.state.scores[classification.color_count as usize]=0.0}}
+            if lower==2&&last==12{let candidates:Vec<_>=self.candidates[2..13].iter().map(|c|c.as_ref().expect("completed palette").clone()).collect();let (_,classification)=prepared.classify(pixels,&candidates)?;let mut minimum=lower;let mut minimum_score=self.state.scores[lower];for count in lower..25{if self.state.scores[count]<minimum_score{minimum=count;minimum_score=self.state.scores[count]}self.state.scores[count]=1.0}if classification.mode==2{self.state.scores[minimum]=0.75}else{self.state.scores[classification.color_count as usize]=0.0}}
         }self.finish_task(settings);Ok(())
     }
     pub fn classify(&mut self,input:&Value)->Result<TaskResult,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;let extension=input["extension"].as_str().ok_or("Document classification requires an explicit extension string.")?;if self.state.original.width<2||self.state.original.height<2{return Err("Document classification needs dimensions of at least 2 by 2.".into())}let parameters=resolve_parameters(&json!({"stage":"classification"}))?;self.begin_task();self.apply_profile(&DocumentSettings{palette_mode:2,..settings.clone()},parameters);self.prepare_source(&settings)?;self.state.stage_keys.segmentation.clear();let source=self.state.source.clone();let image=ImageState{working:source.clone(),source};let analysis=analyze_prepared_image(&self.session,image,&self.state.parameters,extension,self.palette_controls())?;self.state.working=analysis.image.working.clone();self.state.parameters=analysis.parameters.clone();
@@ -177,7 +301,14 @@ impl ImageDocument{
     fn interrupted(&mut self,error:String)->Result<(),String>{if error!=CANCEL_TASK{return Err(error)}self.cancel.store(true,Ordering::Relaxed);self.state.status=2;self.state.progress=100;Ok(())}
     fn bind_smoothing(&mut self)->Result<(),String>{let geometry=self.state.contours.as_ref().ok_or("Document fitting needs completed contours.")?;match self.fitter.as_mut(){None=>self.fitter=Some(ContourFitter::new(geometry)?),Some(f) if self.fitter_identity==self.region_identity=>f.set_contours(geometry)?,Some(f)=>f.set_regions(geometry)?}self.fitter_identity=self.region_identity;Ok(())}
     pub fn smooth(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;self.smooth_settings(settings,observer)?;Ok(self.snapshot())}
-    fn smooth_settings(&mut self,settings:DocumentSettings,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if self.region_palette.is_none(){return Err("Document smoothing needs completed segmentation.".into())}let parameters=Self::parameters(&settings,"smoothing")?;self.begin_task();self.apply_profile(&settings,parameters);let key=document_smoothing_key(&settings,&self.state.stage_keys.segmentation_edits);let work=key!=self.state.stage_keys.smoothing;self.state.stage_keys.smoothing=key;
+    fn smooth_settings(&mut self,settings:DocumentSettings,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if self.region_palette.is_none(){return Err("Document smoothing needs completed segmentation.".into())}let mut parameters=Self::parameters(&settings,"smoothing")?;
+        // After detecting corners, increasing the smoothing force rounds off
+        // the short edges between them. Fit the corner pass directly instead.
+        let strengths=&parameters["ContourSmoother::prior_strengths"];
+        let stop_after_corners=!settings.advanced && parameters["ContourSmoother::do_puncture_corners"][1].as_f64()==Some(1.0)
+            && strengths[2].as_f64()>strengths[1].as_f64();
+        if stop_after_corners { parameters["ContourSmoother::is_enabled"][2]=json!(0); }
+        self.begin_task();self.apply_profile(&settings,parameters);let key=document_smoothing_key(&settings,&self.state.stage_keys.segmentation_edits);let work=key!=self.state.stage_keys.smoothing;self.state.stage_keys.smoothing=key;
         if work{
             let map=self.state.segmentation.as_ref().unwrap();
             let indices:Vec<i64>=map.indices.as_ref().ok_or("Document smoothing needs produced labels.")?.iter().map(|v|*v as i64).collect();
@@ -194,7 +325,7 @@ impl ImageDocument{
             for (slot,&color) in sampling_palette.iter_mut().zip(&map.palette){*slot=color as f64;}
             let pixels=self.state.working.clone();let parameters=self.state.parameters.clone();self.state.fitting=None;let session=self.session.clone();
             let mut checkpointed = false;
-            let result=smooth_contour_geometry(&SmoothContourInput{width:pixels.width as i64,height:pixels.height as i64,bgra:&pixels.bgra,geometry:&geometry,indices:&indices,palette:&sampling_palette,parameters:&parameters},&mut||session.next_random(),Some(&mut |event, live| {
+            let result=smooth_with_corner_policy(&SmoothContourInput{width:pixels.width as i64,height:pixels.height as i64,bgra:&pixels.bgra,geometry:&geometry,indices:&indices,palette:&sampling_palette,parameters:&parameters},&mut||session.next_random(),stop_after_corners,Some(&mut |event, live| {
                 // Keep the last checkpoint on engine errors as well as cancellation.
                 // Coordinates and penalties change each iteration. Region boundaries
                 // can change during corner puncture between phases.
@@ -227,10 +358,23 @@ impl ImageDocument{
         if !self.finish_cancellable_task(settings){self.state.stage_keys.smoothing.clear();self.state.stage_keys.fitting.clear()}
         Ok(())
     }
-    fn sync_fitting(&mut self,snapshot:FitterSnapshot){if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&snapshot.nodes){n.kind=f.kind}}let chains=self.state.fitting.as_mut().and_then(|f|f.output_chains.take());self.state.fitting=Some(DocumentFitting{complete:false,geometry:FittedGeometry{cubic_storage_slots:snapshot.cubic_storage_slots,cubics:snapshot.cubics,nodes:snapshot.nodes,regions:snapshot.regions},cubic_availability:snapshot.cubic_availability,output_chains:chains})}
+    fn sync_fitting(&mut self,snapshot:FitterSnapshot){if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&snapshot.nodes){n.kind=f.kind}}let chains=self.state.fitting.as_mut().and_then(|f|f.output_chains.take());self.state.fitting=Some(DocumentFitting{complete:false,geometry:FittedGeometry{cubic_storage_slots:snapshot.cubic_storage_slots,cubics:snapshot.cubics,nodes:snapshot.nodes,regions:snapshot.regions},cubic_availability:snapshot.cubic_availability,output_chains:chains,paints:Default::default()})}
     pub fn fit(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;self.fit_settings(settings,observer)?;Ok(self.snapshot())}
     fn fit_settings(&mut self,settings:DocumentSettings,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if self.state.contours.is_none(){return Err("Document fitting needs completed contours.".into())}let parameters=Self::parameters(&settings,"fitting")?;self.begin_task();self.apply_profile(&settings,parameters);let key=document_fitting_key(&settings,&self.state.stage_keys.segmentation_edits);let work=key!=self.state.stage_keys.fitting;self.state.stage_keys.fitting=key;
-        if work{let mut fitter=self.fitter.take().ok_or("Document fitting needs completed contours.")?;let parameters=FittingParameters::from_json(&self.state.parameters);let result=fitter.run(&parameters,Some(&mut|event,live:&ContourFitter|{if observer.is_some(){self.sync_fitting(live.snapshot())}self.notify(DocumentProgress{stage:"fitting",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}));match result{Ok(geometry)=>{if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&geometry.nodes){n.kind=f.kind}}let output_chains=Some(assemble_output_shapes(&geometry));self.background.accept_vectors(geometry.regions.len());self.state.fitting=Some(DocumentFitting{complete:true,geometry,cubic_availability:fitter.cubic_availability(),output_chains});self.fitter=Some(fitter)},Err(error)=>{self.sync_fitting(fitter.snapshot());self.fitter=Some(fitter);self.state.stage_keys.fitting.clear();return self.interrupted(error)}}
+        if work{let mut fitter=self.fitter.take().ok_or("Document fitting needs completed contours.")?;let parameters=FittingParameters::from_json(&self.state.parameters);let result=fitter.run(&parameters,Some(&mut|event,live:&ContourFitter|{if observer.is_some(){self.sync_fitting(live.snapshot())}self.notify(DocumentProgress{stage:"fitting",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}));let result=result.and_then(|mut geometry|{
+            if !settings.advanced && self.state.stage_keys.segmentation_edits.is_empty() {
+                let colors=geometry.regions.iter().map(|r|presentation_color(r.bgra,self.automatic_premultiplied_colors)).collect::<Vec<_>>();
+                let reference=self.state.smoothing.as_ref().map_or(&[][..],|s|s.reference_positions.as_slice());
+                crate::curve_coverage::refine(&mut geometry,&self.state.source,&colors,reference,&self.cancel).ok_or_else(||CANCEL_TASK.to_string())?;
+            }
+            Ok(geometry)
+        });match result{Ok(geometry)=>{if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&geometry.nodes){n.kind=f.kind}}
+            let output_chains=Some(assemble_output_shapes(&geometry));self.background.accept_vectors(geometry.regions.len());
+            let paints=if !settings.advanced && self.state.stage_keys.segmentation_edits.is_empty() && (settings.palette_mode==2 || self.segmentation_palette_premultiplied) {
+                let labels=self.state.segmentation.as_ref().and_then(|s|s.indices.as_deref()).ok_or("Paint fitting needs completed segmentation.")?;
+                crate::region_gradient::fit(&self.state.original,labels,&geometry)
+            }else{Default::default()};
+            self.state.fitting=Some(DocumentFitting{complete:true,geometry,cubic_availability:fitter.cubic_availability(),output_chains,paints});self.fitter=Some(fitter)},Err(error)=>{self.sync_fitting(fitter.snapshot());self.fitter=Some(fitter);self.state.stage_keys.fitting.clear();return self.interrupted(error)}}
         }
         if !self.finish_cancellable_task(settings){self.state.stage_keys.fitting.clear()}
         Ok(())
@@ -249,6 +393,19 @@ impl ImageDocument{
     pub fn save_vector_file(&mut self,path:&std::path::Path,options:&crate::export_options::ExportOptions,on_progress:Option<&mut dyn FnMut(i32)->Result<(),String>>)->Result<crate::vector_file::VectorFileResult,String>{
         self.save_vector_file_with_environment(path,options,&DocumentExportEnvironment::default(),on_progress)
     }
+    pub fn export_svg(&self, options:&crate::export_options::ExportOptions)->Result<String,String>{
+        self.with_vector_paints(options, |vector,paints| crate::vector_file::collect_text(|output| crate::document_svg::serialize_painted(vector,paints,output)))
+    }
+    pub fn export_pdf(&self, options:&crate::export_options::ExportOptions)->Result<Vec<u8>,String>{
+        self.with_vector_paints(options, crate::pdf::export_painted)
+    }
+    fn with_vector_paints<T>(&self, options:&crate::export_options::ExportOptions, render:impl FnOnce(&crate::vector_output::VectorOutputInput<'_>,Option<&crate::region_gradient::RegionPaints>)->Result<T,crate::vector_output::VectorOutputError>)->Result<T,String>{
+        let geometry=self.presentation_geometry().ok_or("Document export needs completed fitted geometry.")?;
+        let hidden:Vec<_>=self.background.snapshot().hidden_regions.iter().map(|&r|r as i64).collect();
+        let mut vector=crate::vector_output::VectorOutputInput::new(&geometry,self.state.original.width as i64,self.state.original.height as i64);
+        vector.layout=options.layout;vector.thin_stroke=options.thin_stroke;vector.hidden_regions=&hidden;
+        render(&vector,self.state.fitting.as_ref().map(|f|&f.paints)).map_err(|e|e.to_string())
+    }
     pub fn save_vector_file_with_environment(&mut self,path:&std::path::Path,options:&crate::export_options::ExportOptions,environment:&DocumentExportEnvironment,on_progress:Option<&mut dyn FnMut(i32)->Result<(),String>>)->Result<crate::vector_file::VectorFileResult,String>{
         self.save_vector_file_admitted(path,options,environment,true,on_progress)
     }
@@ -265,6 +422,7 @@ impl ImageDocument{
         let geometry=self.presentation_geometry().ok_or("Document export needs completed fitted geometry.")?.into_owned();
         let vector=crate::vector_output::VectorOutputInput{geometry:&geometry,width:self.state.source.width as i64,height:self.state.source.height as i64,output_size:environment.output_size,layout:options.layout,thin_stroke:options.thin_stroke,hidden_regions:&hidden};
         let mut input=crate::vector_file::VectorFileInput::new(vector);
+        input.paints=self.state.fitting.as_ref().map(|f|&f.paints);
         input.eps.compact=options.compact;
         input.eps.creation_date=environment.creation_date.clone();
         input.reference_device=environment.reference_device;
@@ -281,7 +439,8 @@ impl ImageDocument{
             if cancel.load(Ordering::Relaxed){return Err(crate::vector_output::VectorOutputError(CANCEL_TASK.into()))}
             Ok(())
         };
-        let result=if safe { crate::vector_file::write_vector_file_safely(path,&input,&mut observer) } else { crate::vector_file::write_vector_file_admitted(path,&input,overwrite,&mut observer) }.map_err(|e|e.to_string())?;
+        let format=crate::vector_file::Format::from_document_path(path);
+        let result=if safe { crate::vector_file::write_safely(format,path,&input,&mut observer) } else { crate::vector_file::write_admitted(format,path,&input,overwrite,&mut observer) }.map_err(|e|e.to_string())?;
         self.state.status=result.status as u32;Ok(result)
     }
     fn merged_settings(&self,input:&Value)->Result<DocumentSettings,String>{let mut s=self.state.settings.to_json();let values=input.as_object().ok_or("Automatic processing requires controls with an extension.")?;for(k,v)in values{s.insert(k.clone(),v.clone());}read_document_settings(&Value::Object(s)).map_err(|e|e.to_string())}
@@ -305,6 +464,30 @@ impl ImageDocument{
         Ok(palette)
     }
     fn minimum_palette(&self)->Option<usize>{let mut minimum=1e10;let mut selected=None;for count in 0..25{if self.state.completed[count]!=0&&(self.state.scores[count] as f64)<minimum{minimum=self.state.scores[count] as f64;selected=Some(count)}}selected}
+    fn apply_selected_palette(&self, selection: &mut AutomaticSelection, count: usize, automatic: bool) {
+        let mut palette = self.selected_palette(count);
+        if automatic && let Some(exact) = exact_palette_replacement(&self.palette_raster, &palette) {
+            palette = exact;
+        } else if automatic && let Some(ink) = missing_visible_ink(&self.palette_raster, &palette,
+            self.state.parameters["PaletteFinder::cost_per_color"].as_f64().expect("palette stage sets color cost")) {
+            let paint = ink.map(|byte| f32::from(byte) / 255.);
+            let (colors, _) = palette.as_chunks::<4>();
+            let duplicate = colors.iter().enumerate().position(|(i, c)| colors[..i].contains(c));
+            if let Some(i) = duplicate {
+                palette[4*i..4*i+4].copy_from_slice(&paint);
+            } else {
+                palette.extend(paint);
+                selection.settings.palette_mode = 1;
+            }
+        }
+        if automatic && matches!(selection.settings.palette_mode, 0 | 1) && fixed_palette_misses_shading(&self.palette_raster, &palette) {
+            selection.settings.palette_mode = 2;
+            selection.settings.palette.clear();
+        } else {
+            selection.palette_count = Some(palette.len() / 4);
+            selection.settings.palette = palette;
+        }
+    }
     fn promote_automatic_two_color_palette(&self, settings: &mut DocumentSettings) -> Option<usize> {
         if settings.palette_mode != 0 {
             return None;
@@ -327,34 +510,43 @@ impl ImageDocument{
     pub fn run_automatic(&mut self,input:&Value)->Result<AutomaticResult,String>{self.run_automatic_with_observers(input,None,None)}
     pub fn run_automatic_with_observer(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<AutomaticResult,String>{self.run_automatic_with_observers(input,observer,None)}
     pub fn run_automatic_with_observers(&mut self,input:&Value,mut observer:Option<&mut DocumentObserver>,mut on_stage:Option<&mut DocumentStageObserver>)->Result<AutomaticResult,String>{
-        let extension=input["extension"].as_str().ok_or("Automatic processing requires an extension string.")?;let mut settings=self.merged_settings(input)?;settings.advanced=false;let alpha=self.source_alpha_type();let mut classify=Value::Object(settings.to_json());classify["extension"]=json!(extension);let result=self.run_task("classification",&classify,None)?;if result.state.status==2{return Err(CANCEL_TASK.into())}let c=&result.state.classification;let recommended=i32::from(c.category==1&&alpha==1);settings.category=c.category;settings.quality=c.quality;settings.palette_mode=c.palette_mode;settings.background_mode=recommended;settings.background=[1.0,1.0,1.0,recommended as f32];let mut selection=AutomaticSelection{settings,palette_count:None,recommended_background_mode:recommended};if let Some(cb)=on_stage.as_deref_mut(){cb("classification",&result,&selection)?}
+        let extension=input["extension"].as_str().ok_or("Automatic processing requires an extension string.")?;let mut settings=self.merged_settings(input)?;settings.advanced=false;let alpha=self.source_alpha_type();let mut classify=Value::Object(settings.to_json());classify["extension"]=json!(extension);let result=self.run_task("classification",&classify,None)?;if result.state.status==2{return Err(CANCEL_TASK.into())}let c=&result.state.classification;settings.category=c.category;settings.quality=c.quality;settings.palette_mode=c.palette_mode;settings.preserve_source_transparency();let mut selection=AutomaticSelection{settings,palette_count:None,recommended_background_mode:0};if let Some(cb)=on_stage.as_deref_mut(){cb("classification",&result,&selection)?}
         if matches!(selection.settings.palette_mode,0|1){let mut controls=Value::Object(selection.settings.to_json());controls["lower"]=json!(2);controls["upper"]=json!(12);let result=self.run_task("palette",&controls,observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;let count = self.promote_automatic_two_color_palette(&mut selection.settings)
                 .or_else(|| self.minimum_palette())
                 .ok_or("Automatic palette selection found no eligible candidate.")?;
-            selection.palette_count=Some(count);selection.settings.palette=self.selected_palette(count);if let Some(cb)=on_stage.as_deref_mut(){cb("palette",&result,&selection)?}}
+            self.apply_selected_palette(&mut selection, count, true);if let Some(cb)=on_stage.as_deref_mut(){cb("palette",&result,&selection)?}}
         // Keep the selected palette provenance even if segmentation is interrupted.
         // Current fitted geometry retains its own encoding until segmentation replaces it.
         self.remember_generated_palette(selection.settings.palette_mode,&selection.settings.palette);
         for stage in ["segmentation","smoothing","fitting"]{let result=self.run_task(stage,&Value::Object(selection.settings.to_json()),observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;if result.did_work&&result.state.status==2{return Err(CANCEL_TASK.into())}if stage=="segmentation"{self.automatic_premultiplied_colors=self.state.stage_keys.segmentation_edits.is_empty();}if let Some(cb)=on_stage.as_deref_mut(){cb(stage,&result,&selection)?}}
-        Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:recommended,state:self.snapshot()})
+        Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:selection.recommended_background_mode,state:self.snapshot()})
     }
     pub fn run_batch_image(&mut self,input:&Value)->Result<AutomaticResult,String>{self.run_batch_image_with_observers(input,None,None)}
     pub fn run_batch_image_with_observers(&mut self,input:&Value,mut observer:Option<&mut DocumentObserver>,mut on_stage:Option<&mut DocumentStageObserver>)->Result<AutomaticResult,String>{
         let requested=read_batch_controls(input).map_err(|e|e.to_string())?;let extension=input["extension"].as_str().ok_or("Batch image processing requires an extension string.")?;let mut settings=self.batch_settings(&requested)?;let alpha=self.source_alpha_type();let classify=!requested.advanced&&[requested.category,requested.quality,requested.palette_mode].contains(&3);
         if classify{let mut controls=Value::Object(settings.to_json());controls["extension"]=json!(extension);let result=self.run_task("classification",&controls,None)?;if result.state.status==2{return Err(CANCEL_TASK.into())}if let Some(cb)=on_stage.as_deref_mut(){cb("classification",&result,&AutomaticSelection{settings:settings.clone(),palette_count:None,recommended_background_mode:0})?}}
-        let c=&self.state.classification;if classify&&requested.category==3{settings.category=c.category}if classify&&requested.quality==3{settings.quality=c.quality}if classify&&requested.palette_mode==3{settings.palette_mode=c.palette_mode}let recommended=i32::from(settings.category==1&&alpha==1);if !requested.advanced&&requested.background_mode==3{settings.background_mode=recommended;settings.background=[1.0,1.0,1.0,recommended as f32]}
-        let mut selection=AutomaticSelection{settings,palette_count:None,recommended_background_mode:recommended};
+        let c = &self.state.classification;
+        if classify {
+            if requested.category == 3 { settings.category = c.category; }
+            if requested.quality == 3 { settings.quality = c.quality; }
+            if requested.palette_mode == 3 { settings.palette_mode = c.palette_mode; }
+        }
+        if !requested.advanced && requested.background_mode == 3 {
+            settings.preserve_source_transparency();
+        }
+        let mut selection=AutomaticSelection{settings,palette_count:None,recommended_background_mode:0};
+        let automatic_palette = !requested.advanced && requested.palette_mode == 3 && requested.color_count == 0;
         if if requested.advanced{requested.palette_mode==1}else{requested.palette_mode!=2}{let mut controls=Value::Object(selection.settings.to_json());controls["lower"]=json!(if requested.advanced{requested.color_count}else{2});controls["upper"]=json!(if requested.advanced{requested.color_count}else{12});let result=self.run_task("palette",&controls,observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;if let Some(cb)=on_stage.as_deref_mut(){cb("palette",&result,&selection)?}let count=if requested.advanced{Some(requested.color_count as usize)}else if selection.settings.palette_mode == 0 {
-            if requested.palette_mode == 3 && requested.color_count == 0
+            if automatic_palette
                 && let Some(count) = self.promote_automatic_two_color_palette(&mut selection.settings)
             {
                 Some(count)
             } else {
                 Some(2)
             }
-        } else if requested.palette_mode==1&&requested.color_count!=0{Some(requested.color_count as usize)}else{self.minimum_palette()}.ok_or("Batch palette selection found no eligible candidate.")?;selection.palette_count=Some(count);selection.settings.palette=self.selected_palette(count);self.remember_generated_palette(selection.settings.palette_mode,&selection.settings.palette)}
+        } else if requested.palette_mode==1&&requested.color_count!=0{Some(requested.color_count as usize)}else{self.minimum_palette()}.ok_or("Batch palette selection found no eligible candidate.")?;self.apply_selected_palette(&mut selection, count, automatic_palette);self.remember_generated_palette(selection.settings.palette_mode,&selection.settings.palette)}
         for stage in ["segmentation","smoothing","fitting"]{let result=self.run_task(stage,&Value::Object(selection.settings.to_json()),observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;if result.state.status==2{return Err(CANCEL_TASK.into())}if let Some(cb)=on_stage.as_deref_mut(){cb(stage,&result,&selection)?}}
-        Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:recommended,state:self.snapshot()})
+        Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:selection.recommended_background_mode,state:self.snapshot()})
     }
     pub fn begin_editing(&mut self)->Result<EditorSnapshot,String>{
         let map=self.state.segmentation.as_ref().ok_or("Document editing needs completed segmentation.")?;let palette=self.region_palette.as_ref().ok_or("Document editing needs completed segmentation.")?;self.background.finish();
@@ -461,3 +653,74 @@ mod checkpoint_tests{
     }
 }
 
+
+#[cfg(test)]
+mod shading_tests {
+    use super::*;
+
+    #[test]
+    fn automatic_trace_keeps_translucent_ink_distinct_from_clear() {
+        for alpha in [1, 4, 11, 128] {
+            let pixels: Vec<u8> = (0..288)
+                .flat_map(|i| [0, 0, 0, if (3..8).contains(&(i % 12)) { alpha } else { 0 }]).collect();
+            let mut doc = ImageDocument::new(CoreSession::default());
+            doc.set_source(12, 24, &pixels, true, 0.).unwrap();
+            let trace = doc.run_automatic(&json!({"extension": "png"})).unwrap();
+            assert_eq!(trace.palette_count, Some(trace.settings.palette.len() / 4));
+            assert!(trace.state.contours.unwrap().regions.iter()
+                .any(|region| region.bgra[3] == alpha && region.pixel_count == 120));
+            assert!(doc.export_svg(&Default::default()).unwrap().contains("<path"));
+            let pdf = doc.export_pdf(&Default::default()).unwrap();
+            assert!(String::from_utf8_lossy(&pdf).contains(&format!("/Vmt{alpha} gs")));
+        }
+    }
+
+    #[test]
+    fn palette_cache_retains_its_input_after_the_working_raster_changes() {
+        let mut document = ImageDocument::new(CoreSession::default());
+        let shades: Vec<u8> = (0..48 * 36).flat_map(|i| {
+            if i >= 48 * 12 { return [0; 4]; }
+            let gray = (i % 48) as u8 * 5;
+            [gray, gray, gray, 255]
+        }).collect();
+        document.set_source(48, 36, &shades, true, 0.).unwrap();
+        let settings = DocumentSettings { category: 1, quality: 0, palette_mode: 1, ..Default::default() };
+        let mut controls = Value::Object(settings.to_json());
+        controls["lower"] = json!(2);
+        controls["upper"] = json!(2);
+        assert!(document.run_task("palette", &controls, None).unwrap().did_work);
+        let decide = |doc: &ImageDocument| {
+            let mut selection = AutomaticSelection {
+                settings: settings.clone(), palette_count: None, recommended_background_mode: 0,
+            };
+            doc.apply_selected_palette(&mut selection, 2, true);
+            selection.settings.palette_mode
+        };
+        assert_eq!(decide(&document), 2);
+        let mut flexible = controls.clone();
+        flexible["paletteMode"] = json!(2);
+        let palette = document.selected_palette(2);
+        let paint = palette.as_chunks::<4>().0.iter().max_by(|a,b| a[3].total_cmp(&b[3])).unwrap();
+        flexible["backgroundMode"] = json!(1);
+        flexible["background"] = json!([paint[0], paint[1], paint[2], 1.]);
+        document.run_task("segmentation", &flexible, None).unwrap();
+        assert!(!fixed_palette_misses_shading(&document.state.working, &palette));
+        assert!(!document.run_task("palette", &controls, None).unwrap().did_work);
+        assert_eq!(decide(&document), 2);
+    }
+
+    #[test]
+    fn distinguish_slow_shading_from_antialiased_edges() {
+        let palette = [0., 0., 0., 1., 1., 1., 1., 1.];
+        let make_image = |row: &[u8]| OwnedImage {
+            width: row.len(),
+            height: 3,
+            bgra: row.iter().cycle().take(3 * row.len())
+                .flat_map(|&value| [value, value, value, 255]).collect(),
+        };
+        assert!(!fixed_palette_misses_shading(&make_image(&[0, 0, 128, 255, 255]), &palette));
+        assert!(fixed_palette_misses_shading(&make_image(&[60, 63, 65, 67, 70]), &palette));
+        let gray_and_clear = [0., 0., 0., 0., 0.5, 0.5, 0.5, 1.];
+        assert!(fixed_palette_misses_shading(&make_image(&[80, 180, 80, 180, 80]), &gray_and_clear));
+    }
+}

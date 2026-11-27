@@ -3,7 +3,7 @@ use crate::dxf_container::{close_dxf, dxf_handle, open_dxf, write_dxf_field};
 use crate::fitting::FitNode;
 use crate::vector_file::{collect_text, TextOutput};
 use crate::vector_output::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DxfCurveMode { Splines, SparseLines, #[default] DenseLines }
@@ -17,7 +17,12 @@ pub fn serialize_dxf(input: &VectorOutputInput<'_>, palette: &[f32], mode: DxfCu
     if palette.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) { return Err(VectorOutputError("DXF palette channels must be finite numbers in [0,1].".into())); }
     let shape_width = input.geometry.regions.len().to_string().len();
     let layer_names: Vec<String> = if options.shape_mode == 2 {
-        palette.chunks_exact(4).map(|color| color_name(&std::array::from_fn(|i| (color[i] as f64 * 255.0 + 0.5).trunc() as u8))).collect()
+        let mut seen = HashSet::new();
+        palette.as_chunks::<4>().0.iter()
+            .map(|color| std::array::from_fn(|i| (color[i] as f64 * 255.0 + 0.5).trunc() as u8))
+            .filter(|color| seen.insert(*color))
+            .map(|color| color_name(&color))
+            .collect()
     } else { (0..input.geometry.regions.len()).map(|i| format!("shape{i:0shape_width$}")).collect() };
     open_dxf(&layer_names, &mut |text, drain| output.write(text, drain))?;
     let mut writer = DxfWriter { output, options: &options, mode, next_handle: 0x47 + layer_names.len() as i64,

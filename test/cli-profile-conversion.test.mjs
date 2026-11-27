@@ -9,7 +9,7 @@ import {gunzipSync} from 'node:zlib';
 import {SavedAdvancedProfiles,defaultAdvancedProfile,defaultAdvancedProfileName} from '../src/saved-profiles.mjs';
 import {defaultSelectedProfile,defaultBatchProfile,applyAdvancedProfile,batchProfileControls} from '../src/settings-profile.mjs';
 import {decodeImage} from '../src/image-input.mjs';
-import {exportSvg} from '../src/svg.mjs';
+import {documentSvg as exportSvg} from './helpers/document-svg.mjs';
 import {createBatchCase,assertApplicationBatchResult} from './helpers/native-batch.mjs';
 
 const executable=fileURLToPath(new URL('../bin/openvector.mjs',import.meta.url));

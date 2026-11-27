@@ -4,6 +4,7 @@
   "referenceSha256": "c491656b962debc215a8b6e757a9b2949ffe50a36b5f2db692706bcd4ebface1",
   "rustVerification": "../evidence/recent-basic-integration-20261021/verification.json",
   "desktopVerification": "../evidence/gpui-recent-basic-live-20261021/analysis.json",
+  "automaticPalette": "Recent entries record the palette selected for the completed trace. The four-color bravo bitmap in the processing-reset capture now records Artwork, High, 4 colors. The two-color entry in the historical capture reflects its original classifier.",
   "list": {
     "storedCapacity": 5,
     "visibleCapacity": 4,

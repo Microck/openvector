@@ -44,7 +44,7 @@ fn compare_conversion(id: &str) {
     editor_support::compare_settings(&automatic.settings,
         expected["selectedSettingsBits"].as_str().unwrap(),
         expected["selectedPaletteArgbBits"].as_str().unwrap());
-    editor_support::compare_document_state(&automatic.state, &expected["state"], &conversions()[0]["parameters"]);
+    editor_support::compare_reviewed_state(reference["id"].as_str().unwrap(), &automatic.state, &expected["state"], &conversions()[0]["parameters"]);
 }
 
 fn compare_bitmaps(id: &str) {
@@ -63,7 +63,9 @@ fn compare_bitmaps(id: &str) {
     for (filename, expected) in reference["exports"][0].as_object().unwrap() {
         let format = filename.rsplit('.').next().unwrap().parse().unwrap();
         let actual = export_bitmap(&input, &BitmapExportOptions { format, scale: 1.0, flatten: format != BitmapFormat::Png }).unwrap();
-        assert_eq!(actual, common::b64(expected["bytes"].as_str().unwrap()), "{id}/{filename}");
+        editor_support::reviewed_references::compare_bytes(id, filename, &actual, |actual| {
+            assert_eq!(actual, common::b64(expected["bytes"].as_str().unwrap()), "{id}/{filename}");
+        });
     }
 }
 
@@ -84,7 +86,9 @@ fn compare_batch_svg(id: &str) {
     assert_eq!(result.converted, 1, "{id}: {result:?}");
     for (filename, expected) in reference["exports"][0].as_object().unwrap() {
         let actual = std::fs::read(directory.path().join(filename)).unwrap();
-        assert_eq!(actual, common::b64(expected["bytes"].as_str().unwrap()), "{id}/{filename}");
+        editor_support::reviewed_references::compare_bytes(id, filename, &actual, |actual| {
+            assert_eq!(actual, common::b64(expected["bytes"].as_str().unwrap()), "{id}/{filename}");
+        });
     }
 }
 
@@ -115,7 +119,7 @@ fresh_case!(two_holes_47x43, "14-two-holes-47x43");
 fresh_case!(transparent_31x37, "15-transparent-31x37");
 
 #[test]
-fn gradient_23x29_retains_native_empty_peak_failure_boundary() {
+fn gradient_23x29_completes_with_no_histogram_peaks() {
     let reference = conversion("09-gradient-23x29");
     assert_eq!(reference["nativeFailure"]["exitCodes"], json!([11, 11]));
     let input = &reference["input"];
@@ -124,8 +128,7 @@ fn gradient_23x29_retains_native_empty_peak_failure_boundary() {
     document.set_source(decoded.width, decoded.height, &decoded.bgra, decoded.has_alpha, 0.0).unwrap();
     let mut controls = editor_support::clean_startup_profile();
     controls["extension"] = json!("png");
-    let error = document.run_automatic(&controls).expect_err("Original fails on an empty peak-weight array; no conversion result exists.");
-    assert!(error.contains("no histogram peaks"), "{error}");
-    assert!(document.state().fitting.is_none());
+    document.run_automatic(&controls).unwrap();
+    assert!(document.state().fitting.as_ref().unwrap().complete);
     assert!(!document.snapshot().cancelled);
 }

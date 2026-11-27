@@ -36,7 +36,7 @@ fn expected_svg(reference: &Value) -> Vec<u8> {
     let dimensions = openvector::image_input::decode_image(&input(reference)).unwrap();
     let mut vector = openvector::vector_output::VectorOutputInput::new(&geometry, dimensions.width as i64, dimensions.height as i64);
     vector.layout = openvector::export_options::Layout::GroupedCutouts;
-    openvector::svg::export_svg(&vector).unwrap().into_bytes()
+    openvector::svg::export_document_svg(&vector).unwrap().into_bytes()
 }
 fn stored_names(path: &Path) -> Vec<String> {
     let value: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
@@ -121,7 +121,7 @@ fn assert_batch(actual: &Value, reference: &Value, prefix: &str, root: &Path, ou
     if reference["directoryExists"].as_bool().unwrap() {
         let mut listed: Vec<_> = std::fs::read_dir(output).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); listed.sort();
         let mut expected: Vec<_> = reference["expectedOutputs"].as_object().unwrap().keys().cloned().collect(); expected.sort(); assert_eq!(listed, expected);
-        for (name, bytes) in reference["expectedOutputs"].as_object().unwrap() { assert_eq!(std::fs::read(output.join(name)).unwrap(), common::b64(bytes.as_str().unwrap()), "output {name}"); }
+        for (name, bytes) in reference["expectedOutputs"].as_object().unwrap() { common::assert_captured_svg(&std::fs::read(output.join(name)).unwrap(), &common::b64(bytes.as_str().unwrap()), name); }
     } else { assert!(!output.exists()); }
 }
 
@@ -230,7 +230,7 @@ fn recent_list(root: &Path) -> Vec<Value> {
 fn labels(entries: &[Value]) -> Vec<&str> { entries.iter().map(|e| e["label"].as_str().unwrap()).collect() }
 
 #[test]
-fn recent_vectorize_records_the_native_persisted_automatic_entry() {
+fn recent_vectorize_records_the_selected_automatic_palette() {
     // Native: automatic, Reset Everything, automatic on this source, clean teardown.
     let reference = reset_reference(); let registry = &reference["privateValues"][0];
     assert_eq!(registry["/VmQt::MainModel/num_mcu_settings"]["value"], 1);
@@ -239,7 +239,7 @@ fn recent_vectorize_records_the_native_persisted_automatic_entry() {
     let flag = |key: &str| value(key) == "true";
     // QColor::rgba() of white; loading forces alpha 255, as for saved profiles.
     assert_eq!(value("flatten_image_color"), "16777215");
-    let native = SettingsProfile {
+    let mut expected = SettingsProfile {
         settings: DocumentSettings { category: integer("image_category"), quality: integer("image_quality"), sensitivity: integer("adv_color_sensitivity"),
             advanced: flag("use_advanced_mode"), anti_alias: flag("adv_use_palette_aa"), background_mode: integer("flatten_image_mode"), background: [1.0; 4],
             complexity: integer("adv_segmentation_complexity"), minimum_pixels: integer("adv_min_num_pixels"), artifact_rejection: integer("adv_anti_aliasing_rejection"),
@@ -248,16 +248,21 @@ fn recent_vectorize_records_the_native_persisted_automatic_entry() {
         color_count: integer("adv_num_colors"), basic_color_count: integer("batch_num_colors"), palette_color_count: integer("num_palette_colors"),
         recommended_background_mode: integer("recommended_flatten_image_mode"),
     };
+    // The source has four equally sized solid colors. Basic Auto now retains all four.
+    assert_eq!((expected.settings.palette_mode, expected.color_count, expected.palette_color_count), (0, 2, 2));
+    expected.settings.palette_mode = 1;
+    expected.color_count = 4;
+    expected.palette_color_count = 4;
     let directory = Directory::new(); let root = &directory.0; let path = root.join("recent.json");
     std::fs::write(root.join("image.bmp"), reset_input(&reference)).unwrap();
     assert!(recent_list(root).is_empty()); assert!(!path.exists());
     success(&invoke(root, &args(&["vectorize", "image.bmp", "--recent-file", "recent.json"]), None, false));
     let stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(stored, json!({"recentBasicSettings": [stored_settings_profile(&native)]}), "native persisted record");
+    assert_eq!(stored, json!({"recentBasicSettings": [stored_settings_profile(&expected)]}), "persisted automatic record");
     let before = std::fs::read(&path).unwrap();
-    assert_eq!(recent_list(root), [json!({"label": "Artwork, High, Two colors", "visible": true, "profile": native.to_json()})]);
+    assert_eq!(recent_list(root), [json!({"label": "Artwork, High, 4 colors", "visible": true, "profile": expected.to_json()})]);
     let shown = invoke(root, &args(&["recent-settings", "show", "--file", "recent.json", "--index", "0"]), None, false); success(&shown);
-    assert_eq!(serde_json::from_slice::<Value>(&shown.stdout).unwrap(), native.to_json()); assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(serde_json::from_slice::<Value>(&shown.stdout).unwrap(), expected.to_json()); assert_eq!(std::fs::read(&path).unwrap(), before);
     for removed in [1, 0] {
         let cleared = invoke(root, &args(&["recent-settings", "clear", "--file", "recent.json"]), None, false); success(&cleared);
         assert_eq!(serde_json::from_slice::<Value>(&cleared.stdout).unwrap(), json!({"removed": removed}));
@@ -282,7 +287,7 @@ fn recent_records_each_fitting_that_works_and_replay_keeps_the_older_duplicate()
     std::fs::write(root.join("refit.json"), br#"[{"settings":{"category":0}},{"action":"process","stage":"fitting"},{"settings":{"quality":2}},{"action":"finish"},{"source":"image.bmp"}]"#).unwrap();
     success(&invoke(root, &args(&["vectorize", "image.bmp", "--recent-file", "recent.json", "--edits", "refit.json"]), None, false));
     let entries = recent_list(root);
-    assert_eq!(labels(&entries), ["Artwork, High, Two colors", "Photograph, Low, Two colors", "Photograph, High, Two colors", "Artwork, High, 2 colors"]);
+    assert_eq!(labels(&entries), ["Artwork, High, 4 colors", "Photograph, Low, 4 colors", "Photograph, High, 4 colors", "Artwork, High, 2 colors"]);
     assert_eq!(entries[3]["profile"]["settings"]["advanced"], true);
     // Replay processes basic settings; its matching label moves the older advanced entry first unchanged.
     success(&invoke(root, &args(&["vectorize", "image.bmp", "--recent-file", "recent.json", "--recent-index", "3"]), None, false));

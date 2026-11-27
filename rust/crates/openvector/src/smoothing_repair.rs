@@ -70,6 +70,29 @@ fn adjacent_crossing(first: P, following: P, other_first: P, other_following: P,
     crossing(u(first), u(following), u(other_first), u(other_following))
 }
 
+fn edge_crossings(regions: &[crate::contours::Region], nearby_edges: &[Vec<[usize; 2]>],
+    points: &[P], region_id: usize, sample: usize) -> (i64, i64) {
+    let contour = &regions[region_id].contour;
+    let count = contour.len();
+    let first = contour[sample];
+    let last = contour[(sample + 1) % count];
+    let (mut signed, mut absolute) = (0i64, 0i64);
+    for &[other_id, other_sample] in &nearby_edges[first] {
+        let other = &regions[other_id].contour; let oc = other.len();
+        let other_first = other[other_sample]; let other_last = other[(other_sample + 1) % oc];
+        if last == other_last && region_id == other_id {
+            let c = adjacent_crossing(points[first], points[contour[(sample + 2) % count]],
+                points[other_first], points[other[(other_sample + 2) % oc]], points[last]);
+            absolute += c.abs(); signed += c;
+        } else if first != other_first && first != other_last && last != other_first && last != other_last {
+            let c = crossing(points[first], points[last], points[other_first], points[other_last]);
+            absolute += c.abs();
+            if region_id == other_id { signed += c; }
+        }
+    }
+    (signed, absolute)
+}
+
 /// Mutable view of the smoother's shared state.
 pub struct RepairView<'a> { pub geometry: &'a mut Geometry, pub penalty_counts: &'a mut [u8], pub points: &'a [P] }
 
@@ -105,26 +128,20 @@ impl ContourRepair {
     }
 
     pub fn region(&mut self, s: &mut RepairView, region_id: usize) -> i64 {
+        self.apply_region(s, region_id, None)
+    }
+
+    fn apply_region(&mut self, s: &mut RepairView, region_id: usize, crossings: Option<&[(i64, i64)]>) -> i64 {
         self.windings[region_id] = self.seed_winding(s, region_id, 0);
         let contour = s.geometry.regions[region_id].contour.clone(); let count = contour.len(); let points = s.points;
         for &node in &contour { s.geometry.nodes[node].flags &= 0xf0; }
         let (mut changed, mut accumulated, mut consecutive) = (0i64, 0i64, 0i64);
         for sample in 0..count {
             let first = contour[sample]; let last = contour[(sample + 1) % count];
-            let (mut signed, mut absolute) = (0i64, 0i64);
-            for &[other_id, other_sample] in &self.nearby_edges[first] {
-                let other = &s.geometry.regions[other_id].contour; let oc = other.len();
-                let other_first = other[other_sample]; let other_last = other[(other_sample + 1) % oc];
-                if last == other_last && region_id == other_id {
-                    let c = adjacent_crossing(points[first], points[contour[(sample + 2) % count]],
-                        points[other_first], points[other[(other_sample + 2) % oc]], points[last]);
-                    absolute += c.abs(); signed += c;
-                } else if first != other_first && first != other_last && last != other_first && last != other_last {
-                    let c = crossing(points[first], points[last], points[other_first], points[other_last]);
-                    absolute += c.abs();
-                    if region_id == other_id { signed += c; }
-                }
-            }
+            let (signed, absolute) = crossings.map_or_else(
+                || edge_crossings(&s.geometry.regions, &self.nearby_edges, points, region_id, sample),
+                |counts| counts[sample],
+            );
             accumulated += signed;
             if absolute == 0 {
                 if self.windings[region_id] as i64 + accumulated == 0 {
@@ -157,16 +174,30 @@ impl ContourRepair {
         RepairNodeState { flags: s.geometry.nodes.iter().map(|n| n.flags).collect(), penalty_counts: s.penalty_counts.to_vec() }
     }
 
+    fn repair_regions(&mut self, s: &mut RepairView, ids: impl Iterator<Item = usize> + Clone) -> i64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        if s.points.len() >= 1024 && ids.clone().map(|i| s.geometry.regions[i].contour.len()).sum::<usize>() >= 1024
+            && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let ids: Vec<_> = ids.collect();
+            // Coordinates are fixed for the repair pass. Only publishing the flags
+            // and penalties depends on the order of shared nodes.
+            let crossings: Vec<Vec<_>> = ids.par_iter().map(|&id| {
+                (0..s.geometry.regions[id].contour.len()).into_par_iter().with_min_len(128)
+                    .map(|sample| edge_crossings(&s.geometry.regions, &self.nearby_edges, s.points, id, sample))
+                    .collect()
+            }).collect();
+            return ids.into_iter().zip(crossings).map(|(id, counts)| self.apply_region(s, id, Some(&counts))).sum();
+        }
+        ids.map(|id| self.region(s, id)).sum()
+    }
+
     pub fn invalid(&mut self, s: &mut RepairView, identifiers: &[i32]) -> bool {
-        let mut changed = 0;
-        for &id in identifiers { changed += self.region(s, id as usize); }
-        changed > 0
+        self.repair_regions(s, identifiers.iter().map(|&id| id as usize)) > 0
     }
 
     pub fn all(&mut self, s: &mut RepairView) -> i64 {
-        let mut changed = self.decay(s);
-        for id in 0..s.geometry.regions.len() { changed += self.region(s, id); }
-        changed
+        self.decay(s) + self.repair_regions(s, 0..s.geometry.regions.len())
     }
 
     /// `{flags, penaltyCounts, probeDirections, windings}` as in the JS snapshot.

@@ -335,6 +335,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
 /// visibility changes rebuild only the display projection, not engine state.
 #[derive(Default)]
 struct DisplayScene {
+    paints: openvector::region_gradient::RegionPaints,
     geometry: Option<openvector::contour_fitting::FittedGeometry>,
     current_available: bool,
     hidden: Vec<i64>,
@@ -347,7 +348,8 @@ impl DisplayScene {
         let state = document.state();
         let fitting = state.fitting.as_ref().filter(|fitting| fitting.complete);
         let replace = fitting.is_some() && (refresh || !self.current_available);
-        if replace {
+        if let Some(fit) = fitting.filter(|_| replace) {
+            self.paints.clone_from(&fit.paints);
             self.geometry = document.presentation_geometry().map(|geometry| geometry.into_owned());
         }
         self.current_available = fitting.is_some();
@@ -357,7 +359,7 @@ impl DisplayScene {
         let mut input = VectorOutputInput::new(geometry, state.original.width as i64, state.original.height as i64);
         input.layout = openvector::export_options::Layout::Cutouts;
         input.hidden_regions = &hidden;
-        let vectors = Arc::new(Scene::from_output(&input).map_err(|error| error.to_string())?);
+        let vectors = Arc::new(Scene::from_output(&input, &self.paints).map_err(|error| error.to_string())?);
         let removed = if hidden.is_empty() { None } else {
             let visible: Vec<i64> = (0..geometry.regions.len()).map(|region| region as i64).filter(|region| !hidden.contains(region)).collect();
             input.hidden_regions = &visible;

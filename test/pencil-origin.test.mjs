@@ -11,6 +11,36 @@ const native = process.env.OPENVECTOR_NODE_BINARY
   ? require(process.env.OPENVECTOR_NODE_BINARY)
   : await import('../npm/index.mjs');
 
+// Track absolute subpath starts even when the SVG uses relative coordinates
+// or omits repeated commands between the moves.
+function startsAtOrigin(path) {
+  const tokens = path.match(/[a-z]|-?\d+(?:\.\d+)?/gi);
+  let x = 0, y = 0, startX = 0, startY = 0, op;
+  for (let i = 0; i < tokens.length;) {
+    if (/^[a-z]$/i.test(tokens[i])) op = tokens[i++];
+    const type = op.toUpperCase(), relative = op !== type;
+    if (type === 'Z') { x = startX; y = startY; continue; }
+    const count = {M:2, L:2, H:1, V:1, C:6}[type];
+    assert.ok(count && i + count <= tokens.length, 'complete SVG command');
+    const end = i + count;
+    if (type !== 'V') x = Number(tokens[end - (type === 'H' ? 1 : 2)]) + (relative ? x : 0);
+    if (type !== 'H') y = Number(tokens[end - 1]) + (relative ? y : 0);
+    if (type === 'M') {
+      if (x === 0 && y === 0) return true;
+      startX = x; startY = y;
+      op = relative ? 'l' : 'L';
+    }
+    i = end;
+  }
+  return false;
+}
+
+test('detects absolute and relative subpath starts at the origin', () => {
+  assert.ok(startsAtOrigin('M0 0H200Z'));
+  assert.ok(startsAtOrigin('M5 5H10m-10-5Z'));
+  assert.equal(startsAtOrigin('M5 5H10m0 0Z'), false);
+});
+
 test('short Pencil crossing stays away from origin through SVG export', () => {
   const rows = gunzipSync(readFileSync(new URL('./fixtures/bitmap-scenes-reference.ndjson.gz', import.meta.url)))
     .toString().trim().split('\n').map(JSON.parse);
@@ -40,6 +70,6 @@ test('short Pencil crossing stays away from origin through SVG export', () => {
     const hex = [painted[2], painted[1], painted[0]].map(value => value.toString(16).padStart(2, '0')).join('');
     const paths = [...svg.matchAll(new RegExp('<path fill="#' + hex + '"[^>]*>', 'gi'))];
     assert.ok(paths.length > 0, 'edited color should survive export');
-    for (const [path] of paths) assert.doesNotMatch(path, /M\s+0(?:\.0+)?\s+0(?:\.0+)?(?:\s|$)/);
+    for (const [path] of paths) assert.equal(startsAtOrigin(path.match(/ d="([^"]+)"/)[1]), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

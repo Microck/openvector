@@ -61,7 +61,7 @@ test('palette feature assembly matches every original double bit and retains nat
     const build = () => buildPaletteFeatures(frame.input.bgra, candidates, decodeDoubles(frame.peakWeightBits));
     if (frame.expectedFault) {
       assert.deepEqual(frame.expectedFault, { code:'0xc0000005', instruction:'0x48cac2', stage:13 });
-      assert.throws(build, /Automatic color selection has no histogram peaks/);
+      assert.deepEqual(Array.from(build().slice(36, 38)), [0, 0]);
       fatalCases++;
     } else {
       const features = build();
@@ -100,7 +100,7 @@ test('independent session reproduces all native candidates, scores, features and
       generatedCount++;
     }
     if (frame.expectedFault) {
-      assert.throws(() => analyzer.analyzeColorCounts(frame.input), /Automatic color selection has no histogram peaks/);
+      assert.deepEqual(Array.from(analyzer.analyzeColorCounts(frame.input).features.slice(36, 38)), [0, 0]);
     } else {
       const analyzed = analyzer.analyzeColorCounts(frame.input);
       assert.deepEqual(Buffer.from(analyzed.peakWeights.buffer), Buffer.from(frame.peakWeightBits.join(''), 'hex'), frame.input.id);

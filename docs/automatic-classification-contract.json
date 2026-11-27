@@ -1,6 +1,6 @@
 {
   "component": "Automatic classification and color-count reconstruction",
-  "status": "Canonical fresh automatic image analysis now matches 42 completed original controllers and two native empty-peak/random outcomes across three sessions. Type/quality, source-cache reuse, Shared updates, color-count analysis and recommendation writes are integrated. The 273 prepared and 16 large-image analyses remain verified. File decoding, GUI defaults and document edit/cache/cancel lifecycle remain unfinished.",
+  "status": "Fresh automatic image analysis has 42 completed reference controller captures across three sessions. OpenVector completes empty-peak cases using zero for both peak features. Type/quality, source-cache reuse, Shared updates, color-count analysis and recommendation writes are integrated. The 273 prepared and 16 large-image analyses remain verified. File decoding, GUI defaults and document edit/cache/cancel lifecycle remain unfinished.",
   "targetSha256": "c491656b962debc215a8b6e757a9b2949ffe50a36b5f2db692706bcd4ebface1",
   "controller": {
     "reference": "0x46db00",
@@ -36,7 +36,7 @@
     "pending": "Final controller selection and document-cache integration remain separate; prepared-image candidate generation, scoring, feature construction and model decoding are implemented.",
     "nativeOperation": 63,
     "captureContract": "Prepared BGRA, dimensions, histogram controls, anti-alias flag and explicit float32 color cost. Execute original generation for every count 2..12 in one retained original session, capture each palette/map/membership/score before original feature construction, then capture all 62 raw double feature bits and the original decoded decision. Preserve every PRNG transition.",
-    "status": "Independent feature construction matches 270 completed original cases bit-for-bit; 306 original empty-peak fatal cases retained as explicit diagnostics.",
+    "status": "Independent feature construction matches 270 completed original cases bit-for-bit; 306 inputs that faulted in the original use zero for both the peak count and the least peak weight.",
     "cases": 576,
     "candidates": 6336,
     "completed": 270,
@@ -80,7 +80,7 @@
     "method": "CoreSession.analyzeColorCounts(input)",
     "input": "Positive int32 width/height, exact prepared BGRA bytes, bins 8/16, boolean connected/antiAlias, finite float32 costPerColor. Anti-alias needs dimensions at least 2 by 2.",
     "output": "All 11 original-order candidates (colorCount, finalized palette, indices, weights, passes, pre-quantization score, randomState), histogram peakWeights, 62 features, decoded classification. This is palette-count analysis, not full image-type/quality resolution or final document/cache selection.",
-    "ordering": "Build histogram and anti-alias measurement once; refine and score each candidate before byte quantization, retain one shared PRNG across counts and images. The feature-construction empty-peak diagnostic occurs after all candidates consume their original random values.",
+    "ordering": "Build histogram and anti-alias measurement once; refine and score each candidate before byte quantization, retain one shared PRNG across counts and images. Empty-peak feature construction proceeds after all candidates consume their original random values.",
     "verification": "576 prepared inputs, 6336 generated candidates and raw score comparisons, 270 completed bit-exact feature vectors, 306 native empty-peak fatal cases, and every original retained PRNG transition."
   },
   "imageTypeQualityRecovery": {

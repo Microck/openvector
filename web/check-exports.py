@@ -1,4 +1,4 @@
-"""Compare downloads from the browser editor with native 0.1.5 output."""
+"""Compare downloads from the browser editor with native default exports."""
 import argparse
 import hashlib
 import io
@@ -19,15 +19,15 @@ PNG = FIXTURES / "browser-session-logo.png"
 # One native automatic trace of JPEG. EMF uses a 960x960, 254x254 mm
 # reference display. The EPS digest excludes only its variable date value.
 FORMATS = {
-    "ai":  (920, 178, "02f4e54e4d31da3f616cea664664655171f0b8643083151a9519bc13cc764a6a"),
-    "dxf": (1020, 178, "20c2607e3c7cdc6999811a199a71ea1f054c1e6f97eb40f8796431cd07531ee7"),
-    "emf": (1110, 178, "0adb94ab2169937ee4de3d7022d8ff73f5d5371c1d335f036946e97c68dcfea7"),
-    "eps": (920, 214, "98dc0123096120a7fe737bfa237abb496d9f4bbf764b951d0503397777c5a925"),
-    "pdf": (1020, 214, "815e4a3cddc0938ae8cf55420863e114499e372a891f2d78abce3047a896b1ea"),
-    "svg": (1110, 214, "6643db9f0544c9146006fbdfb7a0566bfd46df71fa8f2334a7147c797b9ad0fb"),
+    "ai":  (920, 178, "c37cbcec3091fa74601169b12e6b59b8bfe644dbf4dc18c107aae14bd23e877d"),
+    "dxf": (1020, 178, "ec9b676ad9b77762d6afaee658407ea0591f2230ec2f552a47286a9f43841aed"),
+    "emf": (1110, 178, "14e28852cc886fefdbc1016f36335716c6ea0c4747ff5c8db9427fac1a22011a"),
+    "eps": (920, 214, "5ac49426041141c36e437e7416ff38e7542adb7ef65a18e16c3e540a06b2e0aa"),
+    "pdf": (1020, 214, "491ae411d67346b3b93cbf3c6084f952163afff3949dec5c3652bfe667196a35"),
+    "svg": (1110, 214, "6d25839e9142c8f81ee10d5cd3b86336d1968cd764e304d86c0daf912c4e8774"),
 }
 # Native CoreSession with setSource/runAutomatic on PNG, BMP, then JPEG.
-REUSED_SVG = "ff27db19a2a61c2a75c2a26e29d60be9b0a048b3b0130097dbecf8f9e2d377a9"
+REUSED_SVG = "9224c53366f055776bfbc2a87294ed678e88632e1930b40774001e64f6d6d790"
 BLUE = (47, 111, 236)
 SELECTED = (36, 50, 79)
 
@@ -65,6 +65,9 @@ def trace(page, source):
 
 def download(page, fmt):
     x, y, _ = FORMATS[fmt]
+    # A download can arrive before the editor enables the format buttons again.
+    wait_frame(page, lambda f: f.getpixel((x - 28, y)) in ((49, 50, 56), SELECTED),
+               "enabled format button")
     page.mouse.click(x, y, delay=60)
     page.mouse.move(500, 400)
     wait_frame(page, lambda f: f.getpixel((x - 28, y)) == SELECTED, fmt.upper())

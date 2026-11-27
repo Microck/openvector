@@ -92,9 +92,10 @@ fn shift_curve(original: &Curve, threshold: f64) -> Shift {
         values.iter().copied().fold(f64::NEG_INFINITY, f64::max) - values.iter().copied().fold(f64::INFINITY, f64::min)
     };
     if points.len() == 4 && spread(0) < 0.05 && spread(1) < 0.05 {
-        // Preserve the upstream expression, including its asymmetric y term.
-        let measure = (p0[0] - p1[0]) * (p0[0] - p1[0]) + (p0[1] - p1[1]) * (p0[1] - p0[1])
-            * (p2[0] - p3[0]) * (p2[0] - p3[0]) + (p2[1] - p3[1]) * (p2[1] - p3[1]);
+        // The middle product in the upstream measure contains a zero y difference.
+        let dx = p0[0] - p1[0];
+        let dy = p2[1] - p3[1];
+        let measure = dx * dx + dy * dy;
         let dot = (p0[0] - p1[0]) * (p2[0] - p3[0]) + (p0[1] - p1[1]) * (p2[1] - p3[1]);
         if dot < 0.0 && dot * dot < 0.8 * measure { return Shift::Circle; }
     }

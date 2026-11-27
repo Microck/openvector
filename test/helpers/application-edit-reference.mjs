@@ -1,8 +1,8 @@
+import {documentSvg} from './document-svg.mjs';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {CoreSession} from '../../src/settings.mjs';
 import {decodeImage,resolveImageFilename} from '../../src/image-input.mjs';
-import {exportSvg} from '../../src/svg.mjs';
 import {cleanStartupProfile} from './native-gui.mjs';
 
 const tools = {0:'pan',3:'pencil',4:'picker',5:'fill',6:'zap'};
@@ -44,5 +44,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.argv.length !== 3 || process.argv[2] !== '--direct-stdin')
     throw new Error('Usage: node test/helpers/application-edit-reference.mjs --direct-stdin');
   const recipe = JSON.parse(readFileSync(0,'utf8'));
-  process.stdout.write(exportSvg({...replayApplicationEdits(recipe),layout:'stacked'}));
+  process.stdout.write(documentSvg(replayApplicationEdits(recipe)));
 }

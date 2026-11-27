@@ -73,15 +73,46 @@ fn serialize(format: &str, input: &VectorFileInput<'_>, output: &mut Capture<'_>
         "eps" => serialize_eps(&input.vector, &input.eps, output), "ai" => serialize_ai(&input.vector, output),
         "dxf" => serialize_dxf(&input.vector, input.palette, input.dxf_curve_mode, output), "emf" => serialize_emf(&input.vector, &input.reference_device.unwrap(), output), _ => panic!("invalid format") }
 }
-fn compare_bytes(actual: &[u8], expected: &[u8], label: &str) {
+// Both captured grids have multiple regions. Cutout SVG gained a style and
+// isolation group after these captures. Keep every native path and checkpoint
+// byte, including the partial document left by cancellation.
+fn expected_exit_bytes(row: &Value) -> Vec<u8> {
+    let bytes = common::b64(row["expected"]["afterProcessExit"].as_str().unwrap());
+    let request = &row["request"];
+    if request["format"] != "svg" || request["layout"] == 0 || request["thinStroke"] != 0 {
+        return bytes;
+    }
+    let mut svg = String::from_utf8(bytes).unwrap();
+    let start = svg.find("<svg ").expect("captured SVG opening tag");
+    let end = start + svg[start..].find('>').unwrap() + 1;
+    svg.insert_str(end, concat!(
+        "\r\n<style>@supports (mix-blend-mode:plus-lighter){.openvector-cutouts path{mix-blend-mode:plus-lighter}",
+        ".openvector-cutouts .openvector-backing{display:none}}</style>",
+        "\r\n<g class=\"openvector-cutouts\" style=\"isolation:isolate\">",
+    ));
+    if let Some(footer) = svg.rfind("\r\n</svg>") {
+        svg.insert_str(footer, "\r\n</g>");
+    }
+    svg.into_bytes()
+}
+
+fn byte_difference(actual: &[u8], expected: &[u8], label: &str) -> Option<String> {
     let expected = common::public_pdf_fixture(expected);
     let expected = common::public_emf_fixture(expected);
-    let mismatch = actual.iter().zip(&expected).position(|(a, b)| a != b);
-    assert!(mismatch.is_none() && actual.len() == expected.len(), "{label}: byte {:?}, actual {} bytes, expected {} bytes", mismatch, actual.len(), expected.len());
+    let offset = actual.iter().zip(&expected).position(|(a, b)| a != b)
+        .or_else(|| (actual.len() != expected.len()).then_some(actual.len().min(expected.len())));
+    offset.map(|offset| format!("{label}: byte {offset}, actual {} bytes, expected {} bytes", actual.len(), expected.len()))
+}
+
+fn compare_bytes(actual: &[u8], expected: &[u8], label: &str) {
+    if let Some(difference) = byte_difference(actual, expected, label) {
+        panic!("{difference}");
+    }
 }
 #[test]
 fn all_660_native_serializer_completion_and_cancellation_states() {
     let rows = fixture("export-interruption-reference"); let sources = &rows[0]["inputs"]; let mut documents = prepare(sources); let device = reference_device();
+    let mut differences = Vec::new();
     let (mut completed, mut cancelled) = (0, 0);
     for row in &rows[1..] {
         let name = row["source"].as_str().unwrap(); let (document, state) = documents.get_mut(name).unwrap();
@@ -95,10 +126,11 @@ fn all_660_native_serializer_completion_and_cancellation_states() {
         });
         assert_eq!(result.is_err(), cancel_at != 0, "{}", row["id"]);
         if cancel_at != 0 { assert_eq!(checkpoints, cancel_at); cancelled += 1; } else { completed += 1; }
-        compare_bytes(&bytes, &common::b64(row["expected"]["afterProcessExit"].as_str().unwrap()), row["id"].as_str().unwrap());
+        differences.extend(byte_difference(&bytes, &expected_exit_bytes(row), row["id"].as_str().unwrap()));
         assert_eq!(document.snapshot().fitting.as_ref().unwrap().geometry, state.fitting.as_ref().unwrap().geometry);
     }
     assert_eq!((completed, cancelled), (390, 270));
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 fn creation_date(encoded: &str) -> Option<String> {
@@ -217,16 +249,18 @@ fn files_match_all_660_native_exit_payloads() {
     #[cfg(windows)]
     let mut retained = BTreeMap::new();
     assert_eq!(observations.len(), 660);
+    let mut differences = Vec::new();
     for ((row, request), observed) in rows[1..].iter().zip(&requests).zip(&observations) {
         let cancel = request["cancelAt"].as_u64().unwrap(); assert_eq!(observed["caught"], cancel != 0, "{}", row["id"]);
         assert_eq!(observed["methodResult"], if cancel == 0 { json!(0) } else { Value::Null }); assert!(observed["ioError"].is_null());
         if cancel != 0 { assert_eq!(observed["checkpoints"], cancel); }
-        let expected = common::b64(row["expected"]["afterProcessExit"].as_str().unwrap());
+        let expected = expected_exit_bytes(row);
         #[cfg(windows)]
         assert_owned_files(observed, &mut retained, request, usize::from(cancel != 0));
-        if cancel == 0 { compare_bytes(&common::b64(observed["file"]["bytes"].as_str().unwrap()), &expected, row["id"].as_str().unwrap()); }
-        compare_bytes(&std::fs::read(directory.path().join(request["filename"].as_str().unwrap())).unwrap(), &expected, row["id"].as_str().unwrap());
+        if cancel == 0 { differences.extend(byte_difference(&common::b64(observed["file"]["bytes"].as_str().unwrap()), &expected, row["id"].as_str().unwrap())); }
+        differences.extend(byte_difference(&std::fs::read(directory.path().join(request["filename"].as_str().unwrap())).unwrap(), &expected, row["id"].as_str().unwrap()));
     }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 #[test]
 fn files_match_all_native_buffer_and_large_path_unwind_states() {

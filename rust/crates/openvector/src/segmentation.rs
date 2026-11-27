@@ -135,14 +135,17 @@ impl RegionOptimizer {
             for &(dx,dy) in directions {
                 let (column,row)=(x as i64+dx,y as i64+dy);
                 if column<0||row<0||column>=self.width as i64||row>=self.height as i64 {continue;}
-                let neighbor=row as usize*self.width+column as usize;let second=self.root(neighbor);if first==second {continue;}
+                let neighbor=row as usize*self.width+column as usize;
+                // first is already a root. Equal labels therefore need neither
+                // a parent lookup nor path compression.
+                if self.indices[neighbor] == first as i32 {continue;}
+                let second=self.root(neighbor);if first==second {continue;}
                 let (a,b)=(&self.statistics[first],&self.statistics[second]);
                 let small=a.count<minimum as u32||b.count<minimum as u32;
                 if mode==OptimizerMode::Small {if small {self.merge(first,second);}}
                 else if merge_cost(a.count,&a.sums,b.count,&b.sums)<lambda || (lambda==self.final_lambda&&small) {self.merge(first,second);}
-                else if self.pixel_cost(pixel,second)<self.pixel_cost(pixel,first) {self.move_pixel(pixel,first,second);}
+                else if self.pixel_cost(pixel,second)<self.pixel_cost(pixel,first) {self.move_pixel(pixel,first,second);first=second;}
                 else if self.pixel_cost(neighbor,first)<self.pixel_cost(neighbor,second) {self.move_pixel(neighbor,second,first);}
-                first=self.root(pixel);
             }
         }} Ok(())
     }
@@ -206,7 +209,21 @@ pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value
     if s.antialias{
         let mut initial=run_base(r,&s,false,parameters,&mut sink)?.0;
         let optimized=crate::subpixel::segment_subpixel_state(r,source,&initial.labels(),parameters,palette,&mut sink)?;
-        let (colors,indices)=crate::subpixel::transfer_subpixel_palette(&optimized,palette);
+        let (colors,mut indices)=crate::subpixel::transfer_subpixel_palette(&optimized,palette);
+        if let Some(palette) = palette {
+            let entries: Vec<[u8;4]> = palette.as_chunks::<4>().0.iter()
+                .map(|c| std::array::from_fn(|i| (c[i]*255.).round() as u8)).collect();
+            let pixels = r.bgra.as_chunks::<4>().0;
+            // Merging can remove a boundary before projection. Retain exact labels
+            // when the fixed palette represents every source pixel without blending.
+            if pixels.iter().all(|px| entries.contains(px)) {
+                for (label, px) in indices.iter_mut().zip(pixels) {
+                    if entries[*label as usize] != *px {
+                        *label = entries.iter().position(|c| c == px).unwrap() as i32;
+                    }
+                }
+            }
+        }
         let optimizer=RegionOptimizer::owned(r,indices,s.final_,s.minimum,Some(colors.clone()));optimizer.publish(&mut sink,4,-2,0,Some(&colors))?;return finish(optimizer,colors,s.final_,&mut sink);
     }
     if let Some(colors)=palette{

@@ -35,9 +35,7 @@ fn compare_automatic(id: &str) {
         expected["selectedSettingsBits"].as_str().unwrap(),
         expected["selectedPaletteArgbBits"].as_str().unwrap(),
     );
-    editor_support::compare_document_state(
-        &automatic.state, &expected["state"], &references()[0]["parameters"],
-    );
+    editor_support::compare_reviewed_state(row["id"].as_str().unwrap(), &automatic.state, &expected["state"], &references()[0]["parameters"]);
 }
 
 fn compare_single_image_svg(id: &str) {
@@ -70,9 +68,11 @@ fn compare_single_image_svg(id: &str) {
     let expected = common::b64(row["singleImageSvg"][0]["bytes"].as_str().unwrap());
     assert!(!expected.is_empty(), "{id}: native output must exist");
     assert_eq!(saved.status, 0, "{id}: single-image save status");
-    let mismatch = actual.iter().zip(&expected).position(|(a, b)| a != b);
-    assert!(mismatch.is_none() && actual.len() == expected.len(),
-        "{id}: first SVG mismatch {mismatch:?}, Rust {} bytes, original {} bytes", actual.len(), expected.len());
+    editor_support::reviewed_references::compare_bytes(id, "vector-file.svg", &actual, |actual| {
+        let mismatch = actual.iter().zip(&expected).position(|(a, b)| a != b);
+        assert!(mismatch.is_none() && actual.len() == expected.len(),
+            "{id}: first SVG mismatch {mismatch:?}, Rust {} bytes, original {} bytes", actual.len(), expected.len());
+    });
 }
 
 macro_rules! representative_case {

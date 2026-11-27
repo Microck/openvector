@@ -1,4 +1,9 @@
 {
+  "exactContourEdges": "When Basic tracing omits the stronger smoothing phase after corner detection, preserve the grid coordinate normal to a straight boundary between those corners when the source pixels on both sides exactly match their segmented region colors.",
+  "automaticVisibleInk": "When the source colors fit the automatic palette budget, retain those colors without quantization. Fixed-palette segmentation preserves the source labels when each pixel has an exact palette match. For automatic fixed palettes with transparency, check connected source features above 10/255 source opacity. An additional source ink must recover a feature whose nearest colors all fall below that floor and repay the existing palette color cost in reconstruction error. Preserve the palette-analysis random stream for subsequent contour fitting. Document SVG and PDF exports retain all nonzero fitted paint opacities, including faint edge highlights.",
+  "automaticTonalCoverage": "Before accepting a fixed automatic palette, compare its colors with the opaque working pixels. Count an opaque sample as a mismatch if its nearest palette color differs by more than local four-neighbor variation plus one byte level, or if a channel falls more than five byte levels outside the range attainable by blending palette coverage. Use flexible colors if mismatches outnumber all other visible interior samples. Explicit palette controls retain the requested palette.",
+  "nativeTracingThreads": "Native smoothing may evaluate the image and contour objectives concurrently. For dense traces, workers may prepare contour turns independently and evaluate disjoint ranges of the image gradient. Each node receives its pixel contributions in the same row-major order. Native repair may count edge intersections concurrently before applying shared-node flags in contour order. Native cubic fitting may solve independent slots concurrently. These calculations preserve the serial arithmetic and contour traversal order. Web WASM uses the same calculations on one document worker.",
+  "automaticSvgPaint": "Basic unedited traces compare flat, two-stop linear and concentric circular paints to opaque region interiors. Fit on two of four interleaved 8-pixel tile folds, validate on a third and reserve the fourth. Keep a paint when the estimated region-wide CIEDE2000 reduction is at least one delta-E-pixel per added SVG byte. A radial paint must repay its full definition relative to the better existing paint on validation tiles. Desktop and web filled previews use the same region IDs, source-coordinate gradient axes and sRGB stops as saved SVGs, including after background hide and restore. Document SVG exports retain the fitted paths, hidden-region selection and opacity. Advanced or edited traces, explicit fixed palettes and thin strokes retain their flat paints. Document PDFs use clipped DeviceRGB axial or radial shadings for the same admitted regions. Other export formats use the region palette.",
   "status": "Implementation in progress; full application parity remains required.",
   "library": {
     "api": "document.runAutomatic({extension,...selectedControls}, observeStage?)",
@@ -6,16 +11,21 @@
     "policy": [
       "Classify every invocation. Apply category/quality/palette recommendations.",
       "Scan the prepared original lazily for alpha type 0/1/2; invalidate only on source replacement.",
-      "Use opaque white background only for category 1 with binary alpha; transparent white otherwise.",
+      "Preserve source transparency for every image category. Explicit white in guided and batch tracing composites the source onto opaque white.",
       "For palette modes 0/1, evaluate candidates 2..12, choose the completed minimum score, and pass colors through native 16-bit channel rounding. Skip palette selection for mode 2.",
       "If automatic classification recommends two colors, reconsider that limit using the evaluated candidates' color-penalized reconstruction scores. Promote to a fixed palette only if another candidate strictly improves the score. Apply this to automatic single-image and automatic basic batch palette selection.",
-      "Run segmentation, smoothing and fitting through the canonical completed-task scheduler. Preserve session PRNG and native cache rules."
+      "Run segmentation, smoothing and fitting through the canonical completed-task scheduler. Preserve session PRNG and native cache rules.",
+      "In basic tracing, if the final smoothing pass would increase the curvature penalty after detecting corners, fit the corner-detection pass directly. Advanced tracing retains the selected smoothness profile.",
+      "After partitioning a contour, test whether a consecutive run of unfitted line edges can be represented by one curve within the fitting error budget, without moving adjacent curves or marked corners.",
+      "Fit a closed contour interval with two or more interior samples as a cubic: a line or quadratic returning to its start cannot enclose the sampled mark.",
+      "In basic tracing, once anchors are fixed, interpolate the one or two distinct interior samples of a short open span at their chord-length parameters. Preserve partition decisions, marked corners and advanced fitting.",
+      "For completed unedited basic traces, estimate pixel coverage from shared region boundaries. Take one subpixel correction of each curve's interior controls toward the prepared source. Admit a correction only if it reduces predicted absolute error without increasing it over white, over black, or in opacity. Coverage fitting keeps the anchors, straight edges, image frame and region paints. Use the exact shared graph knots as endpoints for document curve refinement. After coverage fitting, repair transverse intersections with area-preserving handle motion, testing the direction toward the sampled contour first. If fixed knots prevent separation, refit the crossed intervals from their pre-smoothing samples on the existing partition. Accept the refit only when the remaining crossings clear."
     ],
     "result": [
       "settings: owned selected controls",
       "paletteCount: selected integer or null when palette selection was skipped",
       "sourceAlphaType: 0, 1 or 2",
-      "recommendedBackgroundMode: 0 or 1",
+      "recommendedBackgroundMode: 0 (preserve)",
       "state: owned final document snapshot"
     ],
     "observer": "Optional stage observer receives owned snapshots. It cannot change algorithm inputs/results through those snapshots. No observer copying when absent.",
