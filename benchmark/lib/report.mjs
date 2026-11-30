@@ -61,6 +61,15 @@ function markdown(rows, run, manifest) {
     push(`Each gap is the other engine minus ${name[run.baseline]}, averaged over the same images (paired). A positive ΔE00 gap, or a negative SSIM or edge F1 gap, favors ${name[run.baseline]}. When the 95% bootstrap interval includes zero, the set cannot tell the two apart on that metric. Wins, ties and losses compare ΔE00 per image at four decimals.`);
   }
 
+  push('## Leaders by category');
+  const leader = (keep, key, lowerIsBetter, digits = 4) => {
+    const best = color.map((id) => ({ id, value: mean(by(id, keep).map((r) => r[key])) })).sort((a, b) => (lowerIsBetter ? a.value - b.value : b.value - a.value))[0];
+    return `${name[best.id]} (${fixed(best.value, digits)}${key === 'leakPct' ? '%' : ''})`;
+  };
+  push(table(['Category', 'Lowest ΔE00', 'Highest SSIM', 'Highest edge F1', 'Lowest leak'], [['All images', () => true], ...Object.entries(CATEGORIES).map(([category, label]) => [label, (r) => r.category === category])].filter(([, keep]) => rows.some(keep))
+    .map(([label, keep]) => [label, leader(keep, 'de00', true), leader(keep, 'ssim', false), leader(keep, 'edgeF1', false), leader(keep, 'leakPct', true, 3)]), 5));
+  push('The engine with the best mean on each metric, among the color engines.');
+
   push('## By category');
   for (const [category, label] of Object.entries(CATEGORIES)) {
     const inCategory = (r) => r.category === category;

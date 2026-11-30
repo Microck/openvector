@@ -13,7 +13,8 @@ row in [results.csv](results/public/results.csv) and side-by-side crops in
 OpenVector's authors maintain this benchmark, and OpenVector is one of the engines it ranks.
 Treat it accordingly. What is here to keep it honest:
 
-- Every image, script, traced SVG and number is in the repository, so each row can be checked.
+- Every public image, script and number is in the repository, and one command traces and
+  scores it all again, so each row can be checked.
 - The engines run at their defaults. OpenVector gets no option the others do not get.
 - Part of the image set is hidden (see [Hidden set](#hidden-set)). **OpenVector's own tuning
   must never use the hidden set**: no reading its images, no per-image scores, no picking
@@ -37,8 +38,9 @@ npm run bench
 ```
 
 `npm run bench` traces the public set with every installed engine, scores the SVGs and rewrites
-`results/public/`: `results.md`, `results.csv`, `viewer.html`, `run.json` and the traced SVGs
-under `svg/<engine>/`. Traces are reused on the next run; `--fresh` traces again.
+`results/public/`: `results.md`, `results.csv`, `viewer.html` with its `tiles/`, and `run.json`.
+The traced SVGs go to `svg/<engine>/` and are reused on the next run (`--fresh` traces again).
+They are a local cache and are not committed: the public set's come to about 375 MB.
 
 ```bash
 node bench.mjs --only 'photo-'                 # images whose id matches
@@ -50,7 +52,7 @@ npm test                                       # the metric math
 Versions are pinned: Playwright and the Chromium build it downloads, VTracer and ImageTracer.js
 by `package-lock.json`; `run.json` and the top of `results.md` record the Node, Playwright,
 Chromium and engine versions each run used. The committed run used Potrace 1.16 and AutoTrace
-0.40.0 (built from the `travis-20200219.65` tag). Another Chromium build can move the last
+release 0.31.10, which reports itself as version 0.40.0. Another Chromium build can move the last
 digits, because its rasterizer does the anti-aliasing.
 
 ## Images
