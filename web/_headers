@@ -11,3 +11,8 @@
 
 /editor/engine/*
   Cache-Control: public, max-age=31536000, immutable
+
+# License texts are notices, not content. Keep them out of search results so they
+# stop showing up as duplicate pages in Search Console.
+/licenses/*
+  X-Robots-Tag: noindex
