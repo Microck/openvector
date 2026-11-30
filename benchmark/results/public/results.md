@@ -6,7 +6,7 @@
 
 - Set: `public`, 101 images, digest `4cc4811c662c4b585c965aec10eecfa3cda1f71bbd468d304c30cd65a1a5df1b`
 - Renderer: Chromium 159.0.8154.6 (Playwright 1.65.1), Node v24.21.0, linux 6.8.0-1047-oracle arm64
-- Benchmark commit: 6168685cdff32681af106d9e82fd9d7bf8587780
+- Benchmark commit: 33a2f1b51c2cabbd2c40fd7bbb8042a80f910b03
 
 | Engine | Version | Settings | Images |
 |---|---|---|---:|
