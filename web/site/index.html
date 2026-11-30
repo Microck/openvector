@@ -251,8 +251,10 @@
   @media (max-width: 639px) { #cli .frame--split { height: 440px; } .shell { inset: 16px 0 0 16px; font-size: 12px; white-space: pre-wrap; } }
   .ad-slot { padding-block: 32px; }
   .ad-slot__label { margin: 0 0 8px; font-size: 12px; color: #8b8d93; text-align: center; }
-  /* Hide the whole slot when Google has no ad for it (including before approval), so no empty box or label shows. */
-  .ad-slot:has(ins[data-ad-status="unfilled"]) { display: none; }
+  /* Show the slot only once Google reports a filled ad. Before approval Google never sets data-ad-status, so
+     hiding on "unfilled" alone left an empty 280px box. Collapse it instead of display:none: the ins keeps its
+     width, which AdSense needs to request an ad, and the slot opens when the ad arrives. */
+  .ad-slot:not(:has(ins[data-ad-status="filled"])) { height: 0; padding-block: 0; overflow: hidden; }
 </style>
 <!-- Google AdSense loads on the landing page only; the editor is cross-origin isolated (see web/README.md). -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
