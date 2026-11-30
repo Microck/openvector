@@ -1,0 +1,4 @@
+node_modules/
+.cache/
+# Drop-in SVGs from hosted tools are scored locally; commit them only when the tool's terms allow it.
+/imported/*/
