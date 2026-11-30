@@ -251,8 +251,10 @@
   @media (max-width: 639px) { #cli .frame--split { height: 440px; } .shell { inset: 16px 0 0 16px; font-size: 12px; white-space: pre-wrap; } }
   .ad-slot { padding-block: 32px; }
   .ad-slot__label { margin: 0 0 8px; font-size: 12px; color: #8b8d93; text-align: center; }
-  /* Hide the whole slot when Google has no ad for it (including before approval), so no empty box or label shows. */
-  .ad-slot:has(ins[data-ad-status="unfilled"]) { display: none; }
+  /* Show the slot only once Google reports a filled ad. Before approval Google never sets data-ad-status, so
+     hiding on "unfilled" alone left an empty 280px box. Collapse it instead of display:none: the ins keeps its
+     width, which AdSense needs to request an ad, and the slot opens when the ad arrives. */
+  .ad-slot:not(:has(ins[data-ad-status="filled"])) { height: 0; padding-block: 0; overflow: hidden; }
 </style>
 <!-- Google AdSense loads on the landing page only; the editor is cross-origin isolated (see web/README.md). -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
@@ -517,7 +519,7 @@ Done processing images.</div>
         <div class="span-4 stack-4">
           <a class="nav__logo" href="#top"><img src="/favicon.svg" width="24" height="24" alt="" loading="lazy">OpenVector</a>
         </div>
-        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#compare">Editor</a></li><li><a href="#features">Features</a></li><li><a href="#cli">CLI</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#compare">Editor</a></li><li><a href="#features">Features</a></li><li><a href="#cli">CLI</a></li><li><a href="/png-to-svg/">PNG to SVG</a></li><li><a href="/jpg-to-svg/">JPG to SVG</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Download</h3><ul><li><a href="https://github.com/Microck/openvector/releases/latest">Desktop app</a></li><li><a href="https://www.npmjs.com/package/openvector">npm package</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/Microck/openvector">Source code</a></li><li><a href="https://github.com/Microck/openvector/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="/licenses/">Licenses</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="https://github.com/sponsors/Microck">Sponsor on GitHub</a></li><li><a href="mailto:sponsor@openvector.app?subject=Advertising%20on%20OpenVector">Advertise here</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="#faq">Questions</a></li><li><a href="https://github.com/Microck/openvector/issues">Report a problem</a></li></ul></div>
