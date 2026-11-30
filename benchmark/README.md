@@ -39,7 +39,8 @@ npm run bench
 
 `npm run bench` traces the public set with every installed engine, scores the SVGs and rewrites
 `results/public/`: `results.md`, `results.csv`, `viewer.html` with its `tiles/`, and `run.json`.
-The traced SVGs go to `svg/<engine>/` and are reused on the next run (`--fresh` traces again).
+The traced SVGs go to `svg/<engine>/` and are reused on the next run while the image, the engine
+version and its settings are unchanged (`--fresh` traces everything again).
 They are a local cache and are not committed: the public set's come to about 375 MB.
 
 ```bash
@@ -181,6 +182,10 @@ export default {
 `pbm()` (the image flattened onto white as binary PPM, or as a 50% threshold bitmap),
 `scratch` (a temporary folder) and `timeout` (milliseconds to pass to a child process). Use the
 engine's defaults, or say in `settings` what you changed and why.
+
+Cached traces are reused while the image, `version()` and `settings` stay the same. An engine
+whose builds can share a version number adds `build: () => string` that differs between them
+(OpenVector returns its binary's hash), so traces from another build are made again.
 
 ### Hosted tools: imported results
 

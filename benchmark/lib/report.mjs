@@ -43,40 +43,44 @@ function markdown(rows, run, manifest) {
 
   const all = ranked(color);
   const pareto = frontier(all.map((s) => ({ id: s.id, cost: s.anchors, error: s.de00 })));
-  push('## All images');
-  push(table(['Engine', 'n', 'Failed', 'ΔE00 mean', '95% CI', 'ΔE00 median', 'SSIM mean', 'SSIM median', 'Edge F1 mean', 'Edge F1 median', 'Leak mean', 'Anchors median', 'KB median'],
-    all.map((s) => [name[s.id], s.n, s.failed, fixed(s.de00), interval(s.de00Interval), fixed(s.de00Median), fixed(s.ssim), fixed(s.ssimMedian), fixed(s.edgeF1), fixed(s.edgeF1Median), fixed(s.leakPct, 3) + '%', count(s.anchors, 1), count(s.kb, 1)])));
-  push('The interval is a 95% bootstrap interval of the mean over images (10,000 resamples). An engine that fails on an image is scored there as an empty SVG.');
+  // Everything from here to the black-and-white subset ranks the color engines, so a run
+  // without one (--engines potrace) skips it.
+  if (color.length) {
+    push('## All images');
+    push(table(['Engine', 'n', 'Failed', 'ΔE00 mean', '95% CI', 'ΔE00 median', 'SSIM mean', 'SSIM median', 'Edge F1 mean', 'Edge F1 median', 'Leak mean', 'Anchors median', 'KB median'],
+      all.map((s) => [name[s.id], s.n, s.failed, fixed(s.de00), interval(s.de00Interval), fixed(s.de00Median), fixed(s.ssim), fixed(s.ssimMedian), fixed(s.edgeF1), fixed(s.edgeF1Median), fixed(s.leakPct, 3) + '%', count(s.anchors, 1), count(s.kb, 1)])));
+    push('The interval is a 95% bootstrap interval of the mean over images (10,000 resamples). An engine that fails on an image is scored there as an empty SVG.');
 
-  if (color.includes(run.baseline)) {
-    const base = Object.fromEntries(by(run.baseline).map((r) => [r.image, r]));
-    push(`## Head to head against ${name[run.baseline]}`);
-    push(table(['Engine', 'ΔE00 gap', '95% CI', name[run.baseline] + ' wins', 'Ties', 'Losses', 'SSIM gap', '95% CI', 'Edge F1 gap', '95% CI'], color.filter((id) => id !== run.baseline).map((id) => {
-      const pairs = by(id).map((r) => [r, base[r.image]]);
-      const gap = (key) => pairs.map(([other, own]) => other[key] - own[key]);
-      // A win needs a gap that survives the four decimals shown; anything closer is a tie
-      const sign = pairs.map(([other, own]) => Math.sign(Math.round((other.de00 - own.de00) * 1e4)));
-      return [name[id], ...['de00', 'ssim', 'edgeF1'].flatMap((key, i) => [(mean(gap(key)) > 0 ? '+' : '') + fixed(mean(gap(key))), interval(bootstrapMean(gap(key))), ...(i ? [] : [1, 0, -1].map((s) => sign.filter((v) => v === s).length))])];
-    })));
-    push(`Each gap is the other engine minus ${name[run.baseline]}, averaged over the same images (paired). A positive ΔE00 gap, or a negative SSIM or edge F1 gap, favors ${name[run.baseline]}. When the 95% bootstrap interval includes zero, the set cannot tell the two apart on that metric. Wins, ties and losses compare ΔE00 per image at four decimals.`);
-  }
+    if (color.includes(run.baseline)) {
+      const base = Object.fromEntries(by(run.baseline).map((r) => [r.image, r]));
+      push(`## Head to head against ${name[run.baseline]}`);
+      push(table(['Engine', 'ΔE00 gap', '95% CI', name[run.baseline] + ' wins', 'Ties', 'Losses', 'SSIM gap', '95% CI', 'Edge F1 gap', '95% CI'], color.filter((id) => id !== run.baseline).map((id) => {
+        const pairs = by(id).map((r) => [r, base[r.image]]);
+        const gap = (key) => pairs.map(([other, own]) => other[key] - own[key]);
+        // A win needs a gap that survives the four decimals shown; anything closer is a tie
+        const sign = pairs.map(([other, own]) => Math.sign(Math.round((other.de00 - own.de00) * 1e4)));
+        return [name[id], ...['de00', 'ssim', 'edgeF1'].flatMap((key, i) => [(mean(gap(key)) > 0 ? '+' : '') + fixed(mean(gap(key))), interval(bootstrapMean(gap(key))), ...(i ? [] : [1, 0, -1].map((s) => sign.filter((v) => v === s).length))])];
+      })));
+      push(`Each gap is the other engine minus ${name[run.baseline]}, averaged over the same images (paired). A positive ΔE00 gap, or a negative SSIM or edge F1 gap, favors ${name[run.baseline]}. When the 95% bootstrap interval includes zero, the set cannot tell the two apart on that metric. Wins, ties and losses compare ΔE00 per image at four decimals.`);
+    }
 
-  push('## Leaders by category');
-  const leader = (keep, key, lowerIsBetter, digits = 4) => {
-    const best = color.map((id) => ({ id, value: mean(by(id, keep).map((r) => r[key])) })).sort((a, b) => (lowerIsBetter ? a.value - b.value : b.value - a.value))[0];
-    return `${name[best.id]} (${fixed(best.value, digits)}${key === 'leakPct' ? '%' : ''})`;
-  };
-  push(table(['Category', 'Lowest ΔE00', 'Highest SSIM', 'Highest edge F1', 'Lowest leak'], [['All images', () => true], ...Object.entries(CATEGORIES).map(([category, label]) => [label, (r) => r.category === category])].filter(([, keep]) => rows.some(keep))
-    .map(([label, keep]) => [label, leader(keep, 'de00', true), leader(keep, 'ssim', false), leader(keep, 'edgeF1', false), leader(keep, 'leakPct', true, 3)]), 5));
-  push('The engine with the best mean on each metric, among the color engines.');
+    push('## Leaders by category');
+    const leader = (keep, key, lowerIsBetter, digits = 4) => {
+      const best = color.map((id) => ({ id, value: mean(by(id, keep).map((r) => r[key])) })).sort((a, b) => (lowerIsBetter ? a.value - b.value : b.value - a.value))[0];
+      return `${name[best.id]} (${fixed(best.value, digits)}${key === 'leakPct' ? '%' : ''})`;
+    };
+    push(table(['Category', 'Lowest ΔE00', 'Highest SSIM', 'Highest edge F1', 'Lowest leak'], [['All images', () => true], ...Object.entries(CATEGORIES).map(([category, label]) => [label, (r) => r.category === category])].filter(([, keep]) => rows.some(keep))
+      .map(([label, keep]) => [label, leader(keep, 'de00', true), leader(keep, 'ssim', false), leader(keep, 'edgeF1', false), leader(keep, 'leakPct', true, 3)]), 5));
+    push('The engine with the best mean on each metric, among the color engines.');
 
-  push('## By category');
-  for (const [category, label] of Object.entries(CATEGORIES)) {
-    const inCategory = (r) => r.category === category;
-    if (!rows.some(inCategory)) continue;
-    push(`### ${label}`);
-    push(table(['Engine', 'n', 'ΔE00 mean', 'ΔE00 median', 'SSIM mean', 'SSIM median', 'Edge F1 mean', 'Edge F1 median', 'Leak mean', 'Anchors median'],
-      ranked(color, inCategory).map((s) => [name[s.id], s.n, fixed(s.de00), fixed(s.de00Median), fixed(s.ssim), fixed(s.ssimMedian), fixed(s.edgeF1), fixed(s.edgeF1Median), fixed(s.leakPct, 3) + '%', count(s.anchors, 1)])));
+    push('## By category');
+    for (const [category, label] of Object.entries(CATEGORIES)) {
+      const inCategory = (r) => r.category === category;
+      if (!rows.some(inCategory)) continue;
+      push(`### ${label}`);
+      push(table(['Engine', 'n', 'ΔE00 mean', 'ΔE00 median', 'SSIM mean', 'SSIM median', 'Edge F1 mean', 'Edge F1 median', 'Leak mean', 'Anchors median'],
+        ranked(color, inCategory).map((s) => [name[s.id], s.n, fixed(s.de00), fixed(s.de00Median), fixed(s.ssim), fixed(s.ssimMedian), fixed(s.edgeF1), fixed(s.edgeF1Median), fixed(s.leakPct, 3) + '%', count(s.anchors, 1)])));
+    }
   }
 
   const lineart = (r) => r.category === 'lineart';
@@ -88,15 +92,17 @@ function markdown(rows, run, manifest) {
   }
 
   const clear = new Set(manifest.filter((m) => m.category === 'transparent').map((m) => m.id));
-  if (clear.size) {
+  if (color.length && clear.size) {
     push('## White against black on transparent sources');
     push(table(['Engine', 'n', 'ΔE00 on white', 'ΔE00 on black', 'Leak mean'], ranked(color, (r) => clear.has(r.image)).map((s) => [name[s.id], s.n, fixed(s.de00White), fixed(s.de00Black), fixed(s.leakPct, 3) + '%'])));
     push('An engine that paints an opaque background behind transparent art looks fine on a page of that color and wrong on any other. The gap between the two columns is that cost.');
   }
 
-  push('## Quality against anchor points');
-  push(table(['Engine', 'Anchors median', 'KB median', 'ΔE00 mean', 'Edge F1 mean', 'On the frontier'], [...all].sort((a, b) => a.anchors - b.anchors).map((s) => [name[s.id], count(s.anchors, 1), count(s.kb, 1), fixed(s.de00), fixed(s.edgeF1), pareto.has(s.id) ? 'yes' : 'no'])));
-  push('An engine is on the frontier when no other engine has both fewer anchor points and lower mean ΔE00. Fewer anchors make an SVG smaller and easier to edit, so low error bought with many times the anchors is a different trade, not a plain win. [viewer.html](viewer.html) plots this per category.');
+  if (color.length) {
+    push('## Quality against anchor points');
+    push(table(['Engine', 'Anchors median', 'KB median', 'ΔE00 mean', 'Edge F1 mean', 'On the frontier'], [...all].sort((a, b) => a.anchors - b.anchors).map((s) => [name[s.id], count(s.anchors, 1), count(s.kb, 1), fixed(s.de00), fixed(s.edgeF1), pareto.has(s.id) ? 'yes' : 'no'])));
+    push('An engine is on the frontier when no other engine has both fewer anchor points and lower mean ΔE00. Fewer anchors make an SVG smaller and easier to edit, so low error bought with many times the anchors is a different trade, not a plain win. [viewer.html](viewer.html) plots this per category.');
+  }
 
   if (color.includes(run.baseline)) {
     const losses = by(run.baseline).map((own) => {

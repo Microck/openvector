@@ -8,7 +8,8 @@
 //   node bench.mjs --engines vtracer,potrace
 //   node bench.mjs --fresh                  trace again instead of reusing <out>/svg/
 //
-// Traced SVGs are kept in <out>/svg/<engine>/<image>.svg and reused, so a stopped run resumes.
+// Traced SVGs are kept in <out>/svg/<engine>/<image>.svg and reused while the image, the engine
+// version and its settings stay the same, so a stopped run resumes.
 // They are not committed (the public set's come to several hundred MB); the viewer shows
 // tiles drawn from them, in <out>/tiles/.
 // SVGs from tools that cannot be scripted go in imported/<engine>/<set name>/<image>.svg with
@@ -50,7 +51,7 @@ for (const file of readdirSync(join(here, 'engines')).filter((f) => f.endsWith('
   for (const engine of [(await import(pathToFileURL(join(here, 'engines', file)).href)).default].flat()) {
     if (opts.engines && !opts.engines.split(',').includes(engine.id)) continue;
     const version = engine.version();
-    if (version) engines.push({ ...engine, version }); else skipped.push(engine.id + ': not installed');
+    if (version) engines.push({ ...engine, version, build: engine.build?.() }); else skipped.push(engine.id + ': not installed');
   }
 }
 const importedRoot = join(here, 'imported');
@@ -82,23 +83,28 @@ function pnm({ width, height, rgba }, bitmap) {
 const scratch = mkdtempSync(join(tmpdir(), 'ov-bench-'));
 const tracesFile = join(outDir, 'traces.json');
 mkdirSync(outDir, { recursive: true });
-const traces = existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { seconds, error? }
+const traces = existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { stamp, seconds, error? }
 const runsOn = (engine, m) => engine.set === 'color' || m.category === 'lineart';
 const svgPath = (engine, m) => (engine.imported ? join(engine.imported, m.id + '.svg') : join(outDir, 'svg', engine.id, m.id + '.svg'));
 for (const m of manifest) {
   let image;
   for (const engine of engines) {
     const key = engine.id + '/' + m.id;
-    if (engine.imported || !runsOn(engine, m) || (!opts.fresh && key in traces && (traces[key].error || existsSync(svgPath(engine, m))))) continue;
+    if (engine.imported || !runsOn(engine, m)) continue;
+    // What a cached trace was made from. A trace of other input bytes or by another engine
+    // build is traced again: reusing it would score the old SVG under the new version's name.
+    const stamp = sha256([m.sha256, engine.version, engine.settings, engine.build ?? ''].join('\n'));
+    if (!opts.fresh && traces[key]?.stamp === stamp && (traces[key].error || existsSync(svgPath(engine, m)))) continue;
+    rmSync(svgPath(engine, m), { force: true }); // so a failed retrace is not scored with the SVG it replaces
     const decoded = (image ??= decode(join(setDir, m.file)));
     const started = performance.now();
     try {
       const svg = await engine.trace({ ...decoded, id: m.id, file: join(setDir, m.file), scratch, timeout: TIMEOUT_MS, ppm: () => pnm(decoded, false), pbm: () => pnm(decoded, true) });
       mkdirSync(dirname(svgPath(engine, m)), { recursive: true });
       writeFileSync(svgPath(engine, m), svg);
-      traces[key] = { seconds: +((performance.now() - started) / 1000).toFixed(3) };
+      traces[key] = { stamp, seconds: +((performance.now() - started) / 1000).toFixed(3) };
     } catch (error) {
-      traces[key] = { seconds: +((performance.now() - started) / 1000).toFixed(3), error: String(error.message).split('\n')[0].slice(0, 200) };
+      traces[key] = { stamp, seconds: +((performance.now() - started) / 1000).toFixed(3), error: String(error.message).split('\n')[0].slice(0, 200) };
       console.log('  ' + key + ' failed: ' + traces[key].error);
     }
     writeFileSync(tracesFile, JSON.stringify(traces, null, 1));
