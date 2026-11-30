@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { chromium } from 'playwright';
+import { random } from '../lib/metrics.mjs';
 
 const UA = 'openvector-benchmark/1.0 (https://github.com/Microck/openvector; contact@micr.dev)';
 // Share-alike, non-commercial and no-derivatives terms are left out on purpose: the sets hold
@@ -168,10 +169,7 @@ async function collect(sourcesFile, setDir) {
   if (failed.length) { console.error('\n' + failed.length + ' failed:\n' + failed.join('\n')); process.exitCode = 1; }
 }
 
-// Deterministic PRNG (mulberry32), so the split can be re-derived from the seed
-function random(seed) { return () => { let t = (seed += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-
-/** Moves a random share of every category to the hidden set. Recompressed copies follow their source image. */
+/** Copies a seeded random share of every category to the hidden set and the rest to the public one. Recompressed copies follow their source image. */
 function split(staging, publicDir, hiddenDir, fraction = 0.3, seed = 20261129) {
   const all = readJson(join(staging, 'manifest.json'));
   const next = random(Number(seed));
