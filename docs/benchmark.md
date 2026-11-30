@@ -26,8 +26,9 @@ npx playwright install chromium
 OPENVECTOR_BIN=/path/to/openvector OPENVECTOR_COMMIT=$(git -C /path/to/openvector rev-parse --short HEAD) npm run bench
 ```
 
-`OPENVECTOR_BIN` points at the CLI binary to measure (`cargo build --release -p openvector-cli`
-builds it at `rust/target/release/openvector`). Without it, vectorbench uses the first
+`OPENVECTOR_BIN` points at the CLI binary to measure
+(`cargo build --release --manifest-path rust/Cargo.toml -p openvector-cli` builds it at
+`rust/target/release/openvector`). Without it, vectorbench uses the first
 `openvector` on the `PATH`.
 
 ## Hidden set
