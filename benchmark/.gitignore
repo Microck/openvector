@@ -1,4 +1,7 @@
 node_modules/
 .cache/
+# Traced SVGs and trace timings are a cache: several hundred MB for the public set. Rerun to rebuild them.
+/results/*/svg/
+/results/*/traces.json
 # Drop-in SVGs from hosted tools are scored locally; commit them only when the tool's terms allow it.
 /imported/*/

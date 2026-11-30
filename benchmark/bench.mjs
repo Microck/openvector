@@ -9,6 +9,8 @@
 //   node bench.mjs --fresh                  trace again instead of reusing <out>/svg/
 //
 // Traced SVGs are kept in <out>/svg/<engine>/<image>.svg and reused, so a stopped run resumes.
+// They are not committed (the public set's come to several hundred MB); the viewer shows
+// tiles drawn from them, in <out>/tiles/.
 // SVGs from tools that cannot be scripted go in imported/<engine>/<set name>/<image>.svg with
 // an imported/<engine>/engine.json; they are scored like the rest (see README.md).
 import { createHash } from 'node:crypto';
@@ -80,7 +82,7 @@ function pnm({ width, height, rgba }, bitmap) {
 const scratch = mkdtempSync(join(tmpdir(), 'ov-bench-'));
 const tracesFile = join(outDir, 'traces.json');
 mkdirSync(outDir, { recursive: true });
-const traces = !opts.fresh && existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { seconds, error? }
+const traces = existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { seconds, error? }
 const runsOn = (engine, m) => engine.set === 'color' || m.category === 'lineart';
 const svgPath = (engine, m) => (engine.imported ? join(engine.imported, m.id + '.svg') : join(outDir, 'svg', engine.id, m.id + '.svg'));
 for (const m of manifest) {
@@ -106,9 +108,15 @@ for (const m of manifest) {
 rmSync(scratch, { recursive: true, force: true });
 
 // ---- render in Chromium and score ----------------------------------------------------------
-/** Runs in the page. Draws an encoded image or an SVG string on a width x height canvas and returns its RGBA as base64. */
+/**
+ * Runs in the page. Draws an encoded image or an SVG string on a width x height canvas and
+ * returns its RGBA as base64, or null for an SVG that does not load. The decoded picture is
+ * kept in the page (null when there is none) for sheet() to draw the viewer tiles from.
+ */
 async function rasterize({ base64, mime, svg, width, height }) {
   let source;
+  const kept = (globalThis.kept ??= []);
+  kept.push(null);
   if (svg !== undefined) {
     // SVGs with a size but no viewBox (AutoTrace, ImageTracer.js) get one, so they scale
     if (!/viewBox\s*=/.test(svg)) {
@@ -119,12 +127,13 @@ async function rasterize({ base64, mime, svg, width, height }) {
     source = new Image();
     source.src = url;
     try { await source.decode(); } catch { return null; } finally { URL.revokeObjectURL(url); }
-  } else {
+  } else if (base64) {
     // Embedded color profiles are ignored: the engines read raw pixel values, so the reference does too
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     source = await createImageBitmap(new Blob([bytes], { type: mime }), { colorSpaceConversion: 'none' });
     if (source.width !== width || source.height !== height) throw new Error('decoded size ' + source.width + 'x' + source.height + ' is not the manifest size');
-  }
+  } else return null; // no SVG to draw: an empty tile
+  kept[kept.length - 1] = source;
   const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, width, height);
@@ -134,15 +143,53 @@ async function rasterize({ base64, mime, svg, width, height }) {
   return btoa(binary);
 }
 
+/**
+ * Runs in the page. Draws every picture kept since the last call as one WebP sheet for the
+ * viewer: a column per picture, the whole image on top and the zoomed crop below it. The sheet
+ * keeps transparency, so the viewer can put any background behind it.
+ */
+async function sheet({ width, height, crop, tile, rasters }) {
+  const kept = globalThis.kept;
+  globalThis.kept = [];
+  const canvas = new OffscreenCanvas(tile * kept.length, tile * 2), ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const fit = tile / Math.max(width, height), zoom = tile / crop.side;
+  kept.forEach((source, i) => {
+    if (!source) return;
+    const w = width * fit, h = height * fit, x = i * tile + (tile - w) / 2, y = (tile - h) / 2;
+    ctx.save();
+    // Source bitmaps keep their pixels when enlarged; SVGs are redrawn as vectors at the zoom
+    ctx.imageSmoothingEnabled = !(i < rasters && fit > 1);
+    ctx.drawImage(source, x, y, w, h);
+    ctx.strokeStyle = '#e5008a';
+    ctx.strokeRect(Math.round(x + crop.x * fit) + 0.5, Math.round(y + crop.y * fit) + 0.5, Math.round(crop.side * fit), Math.round(crop.side * fit));
+    ctx.beginPath();
+    ctx.rect(i * tile, tile, tile, tile);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = i >= rasters;
+    ctx.drawImage(source, i * tile - crop.x * zoom, tile - crop.y * zoom, width * zoom, height * zoom);
+    ctx.restore();
+  });
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.78 })).arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+const TILE = 180;
+mkdirSync(join(outDir, 'tiles'), { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const pixels = async (job, width, height) => { const b64 = await page.evaluate(rasterize, { ...job, width, height }); return b64 === null ? null : new Uint8Array(Buffer.from(b64, 'base64')); };
-const rows = [], crops = {};
+const rows = [], crops = {}, columns = {}; // columns: what each tile column of an image's sheet shows
+const encoded = (file) => ({ base64: readFileSync(join(setDir, file)).toString('base64'), mime: file.endsWith('.png') ? 'image/png' : 'image/jpeg' });
 for (const m of manifest) {
   // A recompressed copy is scored against the clean image it was made from, flattened onto
-  // white as the JPEG was, so reproducing compression artifacts counts as error.
-  const refFile = m.reference ?? m.file;
-  const refRgba = await pixels({ base64: readFileSync(join(setDir, refFile)).toString('base64'), mime: refFile.endsWith('.png') ? 'image/png' : 'image/jpeg' }, m.width, m.height);
+  // white as the JPEG was, so reproducing compression artifacts counts as error. The viewer
+  // shows both: what the engines were given, and what they are scored against.
+  columns[m.id] = m.reference ? ['Input', 'Reference'] : ['Source'];
+  if (m.reference) await pixels(encoded(m.file), m.width, m.height);
+  const refRgba = await pixels(encoded(m.reference ?? m.file), m.width, m.height);
   if (m.reference) for (let i = 0; i < refRgba.length; i += 4) { const a = refRgba[i + 3] / 255; for (let k = 0; k < 3; k++) refRgba[i + k] = Math.round(refRgba[i + k] * a + 255 * (1 - a)); refRgba[i + 3] = 255; }
   const ref = prepare(refRgba, m.width, m.height);
   const total = new Float32Array(m.width * m.height);
@@ -156,6 +203,8 @@ for (const m of manifest) {
     if (svg === null) status = trace.error ? 'failed' : 'missing';
     else if (/<(?:\w+:)?image\b/i.test(svg)) status = 'embeds a bitmap';
     else if (!(rendered = await pixels({ svg }, m.width, m.height))) status = 'invalid SVG';
+    if (svg === null || status === 'embeds a bitmap') await pixels({}, m.width, m.height); // keeps the sheet's columns aligned
+    columns[m.id].push(engine.id);
     const score = compare(ref, prepare(rendered ?? new Uint8Array(m.width * m.height * 4), m.width, m.height));
     if (engine.set === 'color') for (let i = 0; i < total.length; i++) total[i] += score.error[i];
     delete score.error;
@@ -169,6 +218,7 @@ for (const m of manifest) {
     for (let yy = y; yy < y + side; yy += 2) for (let xx = x; xx < x + side; xx += 2) sum += total[yy * m.width + xx];
     if (sum > best) { best = sum; crops[m.id] = { x, y, side }; }
   }
+  writeFileSync(join(outDir, 'tiles', m.id + '.webp'), Buffer.from(await page.evaluate(sheet, { width: m.width, height: m.height, crop: crops[m.id], tile: TILE, rasters: m.reference ? 2 : 1 }), 'base64'));
   console.log('scored ' + m.id);
 }
 const chromiumVersion = browser.version();
@@ -181,5 +231,5 @@ const run = {
   node: process.version, playwright: require('playwright/package.json').version, chromium: chromiumVersion, platform: platform() + ' ' + release() + ' ' + arch(),
   engines: engines.map(({ id, name, set, settings, version, imported, terms }) => ({ id, name, set, settings, version, imported: Boolean(imported), terms })), skipped,
 };
-writeReport({ outDir, setDir, manifest, rows, crops, run });
-console.log('\nwrote ' + outDir + '/{results.md,results.csv,viewer.html,run.json}' + (skipped.length ? '\nskipped: ' + skipped.join('; ') : ''));
+writeReport({ outDir, manifest, rows, columns, tile: TILE, run });
+console.log('\nwrote ' + outDir + '/{results.md,results.csv,viewer.html,run.json,tiles/}' + (skipped.length ? '\nskipped: ' + skipped.join('; ') : ''));
