@@ -14,6 +14,8 @@ Key facts:
 
 - [OpenVector home](https://openvector.app/): what it does, supported formats and FAQ
 - [Online editor](https://openvector.app/editor/): convert an image in the browser
+- [Convert PNG to SVG](https://openvector.app/png-to-svg/): steps, which PNGs trace well, transparency, batch and CLI use
+- [Convert JPG to SVG](https://openvector.app/jpg-to-svg/): steps, JPEG compression noise, background removal, batch and CLI use
 - [Desktop downloads](https://github.com/Microck/openvector/releases/latest): Windows, macOS and Linux packages
 
 ## Developers
