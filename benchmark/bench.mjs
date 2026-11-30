@@ -83,7 +83,7 @@ function pnm({ width, height, rgba }, bitmap) {
 const scratch = mkdtempSync(join(tmpdir(), 'ov-bench-'));
 const tracesFile = join(outDir, 'traces.json');
 mkdirSync(outDir, { recursive: true });
-const traces = existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { stamp, seconds, error? }
+const traces = existsSync(tracesFile) ? readJson(tracesFile) : {}; // "engine/image" -> { from, seconds, error? }
 const runsOn = (engine, m) => engine.set === 'color' || m.category === 'lineart';
 const svgPath = (engine, m) => (engine.imported ? join(engine.imported, m.id + '.svg') : join(outDir, 'svg', engine.id, m.id + '.svg'));
 for (const m of manifest) {
@@ -93,8 +93,9 @@ for (const m of manifest) {
     if (engine.imported || !runsOn(engine, m)) continue;
     // What a cached trace was made from. A trace of other input bytes or by another engine
     // build is traced again: reusing it would score the old SVG under the new version's name.
-    const stamp = sha256([m.sha256, engine.version, engine.settings, engine.build ?? ''].join('\n'));
-    if (!opts.fresh && traces[key]?.stamp === stamp && (traces[key].error || existsSync(svgPath(engine, m)))) continue;
+    const from = { input: m.sha256, version: engine.version, settings: engine.settings, build: engine.build };
+    const cached = traces[key];
+    if (!opts.fresh && cached && JSON.stringify(cached.from) === JSON.stringify(from) && (cached.error || existsSync(svgPath(engine, m)))) continue;
     rmSync(svgPath(engine, m), { force: true }); // so a failed retrace is not scored with the SVG it replaces
     const decoded = (image ??= decode(join(setDir, m.file)));
     const started = performance.now();
@@ -102,9 +103,9 @@ for (const m of manifest) {
       const svg = await engine.trace({ ...decoded, id: m.id, file: join(setDir, m.file), scratch, timeout: TIMEOUT_MS, ppm: () => pnm(decoded, false), pbm: () => pnm(decoded, true) });
       mkdirSync(dirname(svgPath(engine, m)), { recursive: true });
       writeFileSync(svgPath(engine, m), svg);
-      traces[key] = { stamp, seconds: +((performance.now() - started) / 1000).toFixed(3) };
+      traces[key] = { from, seconds: +((performance.now() - started) / 1000).toFixed(3) };
     } catch (error) {
-      traces[key] = { stamp, seconds: +((performance.now() - started) / 1000).toFixed(3), error: String(error.message).split('\n')[0].slice(0, 200) };
+      traces[key] = { from, seconds: +((performance.now() - started) / 1000).toFixed(3), error: String(error.message).split('\n')[0].slice(0, 200) };
       console.log('  ' + key + ' failed: ' + traces[key].error);
     }
     writeFileSync(tracesFile, JSON.stringify(traces, null, 1));
@@ -126,7 +127,7 @@ async function rasterize({ base64, mime, svg, width, height }) {
   if (svg !== undefined) {
     // SVGs with a size but no viewBox (AutoTrace, ImageTracer.js) get one, so they scale
     if (!/viewBox\s*=/.test(svg)) {
-      const w = svg.match(/<svg[^>]*\swidth="([\d.]+)/), h = svg.match(/<svg[^>]*\sheight="([\d.]+)/);
+      const w = svg.match(/<svg[^>]*\swidth=["']([\d.]+)/), h = svg.match(/<svg[^>]*\sheight=["']([\d.]+)/);
       if (w && h) svg = svg.replace('<svg', '<svg viewBox="0 0 ' + w[1] + ' ' + h[1] + '"');
     }
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -202,7 +203,7 @@ for (const m of manifest) {
   for (const engine of engines) {
     if (!runsOn(engine, m)) continue;
     const trace = traces[engine.id + '/' + m.id] ?? {};
-    const svg = existsSync(svgPath(engine, m)) ? readFileSync(svgPath(engine, m), 'utf8') : null;
+    const svg = !trace.error && existsSync(svgPath(engine, m)) ? readFileSync(svgPath(engine, m), 'utf8') : null;
     // An SVG that is missing, does not parse or embeds a bitmap is scored as an empty image:
     // dropping the row instead would reward an engine for failing on hard inputs.
     let status = 'ok', rendered = null;

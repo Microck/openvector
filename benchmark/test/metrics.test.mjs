@@ -94,3 +94,12 @@ test('bootstrapMean is repeatable, brackets the mean and collapses for constant 
   assert.deepEqual(bootstrapMean([3, 3, 3]), [3, 3]);
   assert.equal(median([4, 1, 3, 2]), 2.5);
 });
+
+test('compare weighs the crop map alike whether or not the SVG has see-through pixels', () => {
+  const gray = (edit) => { const rgba = new Uint8Array(4 * 4 * 4).fill(128).map((v, i) => (i % 4 === 3 ? 255 : v)); edit?.(rgba); return prepare(rgba, 4, 4); };
+  const ref = gray();
+  const solid = compare(ref, gray((p) => { p[0] = 255; }));
+  const holed = compare(ref, gray((p) => { p[0] = 255; p[15 * 4 + 3] = 0; }));
+  assert.ok(solid.error[0] > 1);
+  close(holed.error[0], solid.error[0], 1e-6);
+});

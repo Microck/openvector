@@ -7,6 +7,7 @@ export const CATEGORIES = { logo: 'Flat logos and marks', lineart: 'Line art and
 const CSV = [['image', 'image'], ['category', 'category'], ['engine', 'engine'], ['status', 'status'], ['de00', 'de00'], ['de00_white', 'de00White'], ['de00_black', 'de00Black'], ['ssim', 'ssim'], ['ssim_white', 'ssimWhite'], ['ssim_black', 'ssimBlack'],
   ['edge_f1', 'edgeF1'], ['edge_f1_white', 'edgeF1White'], ['edge_f1_black', 'edgeF1Black'], ['leak_pct', 'leakPct'], ['anchors', 'anchors'], ['bytes', 'bytes'], ['trace_seconds', 'seconds']];
 const fixed = (v, digits = 4) => v.toFixed(digits);
+const html = (text) => String(text).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const count = (v, digits = 0) => v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const table = (head, body, align) => [`| ${head.join(' | ')} |`, `|${head.map((_, i) => (i < (align ?? 1) ? '---' : '---:')).join('|')}|`, ...body.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 
@@ -133,7 +134,7 @@ function viewer(rows, run, manifest, columns, tile) {
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vectorizer benchmark: ${run.set} set</title>
+<title>Vectorizer benchmark: ${html(run.set)} set</title>
 <style>
   :root { color-scheme: light; font: 14px/1.45 system-ui, sans-serif; }
   body { margin: 0 auto; padding: 24px; max-width: 1700px; color: #1b1b1f; background: #fff; }
@@ -147,7 +148,7 @@ function viewer(rows, run, manifest, columns, tile) {
   .captions { display: flex; } .captions div { flex: none; box-sizing: border-box; padding: 4px 6px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
   svg text { font: 12px system-ui, sans-serif; }
 </style>
-<h1>Vectorizer benchmark: ${run.set} set</h1>
+<h1>Vectorizer benchmark: ${html(run.set)} set</h1>
 <p class="muted">${run.images} images, measured ${run.date.slice(0, 10)} in Chromium ${run.chromium}. Each image has two rows of tiles: the whole picture, and a zoom into the square where the engines differ most from the source (outlined in pink). The tiles are drawn from the traced SVGs at the zoom shown, so the lower row shows real vector edges. Numbers are in <a href="results.md">results.md</a> and <a href="results.csv">results.csv</a>.</p>
 <form>
   <label>Category <select id="category"></select></label>
@@ -163,6 +164,8 @@ const el = (tag, props = {}, ...children) => { const node = Object.assign(docume
 const engines = data.run.engines, nameOf = Object.fromEntries(engines.map((e) => [e.id, e.name])), rowOf = {};
 for (const [image, engine, status, de00, ssim, f1, anchors] of data.rows) rowOf[image + '/' + engine] = { status, de00, ssim, f1, anchors };
 for (const c of Object.keys(data.categories)) if (data.images.some((m) => m.category === c)) $('category').append(el('option', { value: c, textContent: data.categories[c] }));
+// Names and attribution come from manifests and engine files: they are shown as text, never parsed as HTML
+const esc = (text) => String(text).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
@@ -171,7 +174,7 @@ function plot(points) {
   const W = 560, H = 260, pad = 44, right = 130, xs = points.map((p) => Math.log10(Math.max(1, p.anchors))), ys = points.map((p) => p.de00);
   const x0 = Math.min(...xs) - 0.1, x1 = Math.max(...xs) + 0.1, top = Math.max(...ys) || 1;
   const X = (v) => pad + ((v - x0) / (x1 - x0)) * (W - pad - right), Y = (v) => H - pad - (v / top) * (H - pad - 24);
-  const dots = points.map((p, i) => '<circle cx="' + X(xs[i]) + '" cy="' + Y(ys[i]) + '" r="4" fill="#0b57d0"/><text x="' + (X(xs[i]) + 7) + '" y="' + (Y(ys[i]) + 4) + '">' + p.name + '</text>').join('');
+  const dots = points.map((p, i) => '<circle cx="' + X(xs[i]) + '" cy="' + Y(ys[i]) + '" r="4" fill="#0b57d0"/><text x="' + (X(xs[i]) + 7) + '" y="' + (Y(ys[i]) + 4) + '">' + esc(p.name) + '</text>').join('');
   const ticks = [10, 100, 1000, 10000, 100000].filter((t) => Math.log10(t) > x0 && Math.log10(t) < x1).map((t) => '<text x="' + X(Math.log10(t)) + '" y="' + (H - pad + 16) + '" text-anchor="middle">' + t.toLocaleString('en-US') + '</text>').join('');
   return '<svg width="' + W + '" height="' + H + '" role="img" aria-label="Mean delta E against median anchor points"><path d="M' + pad + ' 14V' + (H - pad) + 'H' + (W - right) + '" fill="none" stroke="#8a8d94"/>' + dots + ticks
     + '<text x="' + pad + '" y="' + (H - 6) + '">median anchor points (log scale)</text><text x="4" y="10">mean ΔE00</text><text x="' + (pad - 6) + '" y="' + (Y(top) + 4) + '" text-anchor="end">' + top.toFixed(2) + '</text><text x="' + (pad - 6) + '" y="' + (H - pad + 4) + '" text-anchor="end">0</text></svg>';
@@ -182,19 +185,19 @@ function render() {
   document.body.className = $('background').value;
   const stats = engines.map((e) => { const rows = images.map((m) => rowOf[m.id + '/' + e.id]).filter(Boolean); return rows.length && { name: e.name, n: rows.length, de00: mean(rows.map((r) => r.de00)), ssim: mean(rows.map((r) => r.ssim)), f1: mean(rows.map((r) => r.f1)), anchors: median(rows.map((r) => r.anchors)) }; }).filter(Boolean).sort((a, b) => a.de00 - b.de00);
   $('summary').innerHTML = '<h2>' + data.categories[category] + ', ' + images.length + ' images</h2><table><tr><th>Engine<th>n<th>ΔE00 mean<th>SSIM mean<th>Edge F1 mean<th>Anchors median</tr>'
-    + stats.map((s) => '<tr><td>' + s.name + '<td>' + s.n + '<td>' + s.de00.toFixed(4) + '<td>' + s.ssim.toFixed(4) + '<td>' + s.f1.toFixed(4) + '<td>' + s.anchors.toLocaleString('en-US')).join('') + '</table>' + plot(stats);
+    + stats.map((s) => '<tr><td>' + esc(s.name) + '<td>' + s.n + '<td>' + s.de00.toFixed(4) + '<td>' + s.ssim.toFixed(4) + '<td>' + s.f1.toFixed(4) + '<td>' + s.anchors.toLocaleString('en-US')).join('') + '</table>' + plot(stats);
   const list = $('images');
   list.replaceChildren();
   for (const m of images) {
     const captions = el('div', { className: 'captions' }, ...m.columns.map((column) => {
       const r = rowOf[m.id + '/' + column];
       const text = !r ? m.w + ' × ' + m.h + ' px' : r.status !== 'ok' ? r.status + ', scored as an empty SVG' : 'ΔE00 ' + r.de00.toFixed(4) + '<br>SSIM ' + r.ssim.toFixed(4) + '<br>F1 ' + r.f1.toFixed(4) + '<br>' + r.anchors.toLocaleString('en-US') + ' anchors';
-      const cell = el('div', { innerHTML: '<b>' + (nameOf[column] ?? column) + '</b><br>' + text });
+      const cell = el('div', { innerHTML: '<b>' + esc(nameOf[column] ?? column) + '</b><br>' + text });
       cell.style.width = data.tile + 'px';
       return cell;
     }));
     const sheet = el('img', { className: 'sheet', src: 'tiles/' + m.id + '.webp', loading: 'lazy', width: data.tile * m.columns.length, height: data.tile * 2, alt: m.id + ': ' + m.columns.map((c) => nameOf[c] ?? c).join(', ') });
-    list.append(el('h3', { textContent: m.id }), el('p', { className: 'muted', innerHTML: m.title + ', ' + m.author + ', ' + m.license + ' (<a href="' + m.source + '">source</a>)' }), el('div', { className: 'scroll' }, sheet, captions));
+    list.append(el('h3', { textContent: m.id }), el('p', { className: 'muted' }, m.title + ', ' + m.author + ', ' + m.license + ' (', /^https?:[/][/]/i.test(m.source) ? el('a', { href: m.source, textContent: 'source' }) : 'source', ')'), el('div', { className: 'scroll' }, sheet, captions));
   }
 }
 document.querySelector('form').addEventListener('change', render);
@@ -205,9 +208,10 @@ render();
 }
 
 export function writeReport({ outDir, manifest, rows, columns, tile, run }) {
-  const number = (v) => (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(6) : v ?? '');
+  // Numbers keep six decimals; text that holds a comma, quote or line break is quoted (RFC 4180)
+  const cell = (v) => (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(6) : /[",\r\n]/.test(v ?? '') ? '"' + v.replaceAll('"', '""') + '"' : v ?? '');
   writeFileSync(join(outDir, 'run.json'), JSON.stringify(run, null, 2) + '\n');
-  writeFileSync(join(outDir, 'results.csv'), ['set,' + CSV.map(([column]) => column).join(','), ...rows.map((r) => run.set + ',' + CSV.map(([, key]) => number(r[key])).join(','))].join('\n') + '\n');
+  writeFileSync(join(outDir, 'results.csv'), ['set,' + CSV.map(([column]) => column).join(','), ...rows.map((r) => cell(run.set) + ',' + CSV.map(([, key]) => cell(r[key])).join(','))].join('\n') + '\n');
   writeFileSync(join(outDir, 'results.md'), markdown(rows, run, manifest));
   writeFileSync(join(outDir, 'viewer.html'), viewer(rows, run, manifest, columns, tile));
 }

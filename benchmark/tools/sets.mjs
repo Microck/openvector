@@ -95,11 +95,11 @@ async function draw({ base64, mime, long, background, format, quality }) {
 /** Gives an SVG explicit pixel dimensions, so Chromium reports its real aspect ratio. */
 function sizedSvg(svg) {
   const root = svg.match(/<svg\b[^>]*>/)[0];
-  const box = root.match(/viewBox="([^"]+)"/)?.[1].trim().split(/[\s,]+/).map(Number);
-  const num = (name) => parseFloat(root.match(new RegExp('\\s' + name + '="([\\d.]+)'))?.[1]);
+  const box = root.match(/viewBox=(["'])(.+?)\1/)?.[2].trim().split(/[\s,]+/).map(Number);
+  const num = (name) => parseFloat(root.match(new RegExp('\\s' + name + '=["\']([\\d.]+)'))?.[1]);
   const w = box ? box[2] : num('width'), h = box ? box[3] : num('height');
   if (!(w > 0 && h > 0)) throw new Error('SVG without a viewBox or size');
-  const bare = root.replace(/\s(width|height)="[^"]*"/g, '');
+  const bare = root.replace(/\s(width|height)=(["']).*?\2/g, '');
   return svg.replace(root, bare.replace('<svg', '<svg width="' + w + '" height="' + h + '"' + (box ? '' : ' viewBox="0 0 ' + w + ' ' + h + '"')));
 }
 
@@ -122,7 +122,8 @@ async function collect(sourcesFile, setDir) {
         if (!parent) throw new Error('derives from ' + entry.from.derive + ', which is not in the set yet');
         bytes = readFileSync(join(setDir, parent.file));
         mime = parent.file.endsWith('.png') ? 'image/png' : 'image/jpeg';
-        if (render?.format !== 'jpeg' || render.long) throw new Error('a derived image is a same-size JPEG copy: use render { format: "jpeg", quality }');
+        // No background either: the copy is flattened onto white, as the harness flattens its reference
+        if (render?.format !== 'jpeg' || render.long || render.background) throw new Error('a derived image is a same-size JPEG copy over white: use render { format: "jpeg", quality }');
         // The harness scores the trace of this copy against the clean parent, not against its own artifacts
         record = { title: parent.title, author: parent.author, license: parent.license, licenseUrl: parent.licenseUrl, source: parent.source, download: parent.download,
           derivedFrom: parent.id, reference: parent.file };

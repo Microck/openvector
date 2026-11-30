@@ -140,22 +140,23 @@ export function prepare(rgba, width, height) {
  * opaque the two sides are identical and only one is computed.
  *
  * leakPct is the share of fully opaque reference pixels the SVG leaves less than 98% opaque
- * (alpha under 250), as in the Vectorizely scorer. error is a per-pixel map for picking crops.
+ * (alpha under 250), as in the Vectorizely scorer. error is the per-pixel ΔE00, averaged over
+ * the two backgrounds like the scores, for picking crops.
  */
 export function compare(ref, out) {
   const { width, height } = ref, n = width * height;
-  const error = new Float32Array(n);
+  const error = new Float32Array(n), both = !(ref.opaque && out.opaque);
   const side = (bg) => {
     const a = ref.over(bg), b = out.over(bg);
     let sum = 0;
     for (let p = 0, i = 0; p < n; p++, i += 3) {
       if (a.rgb[i] === b.rgb[i] && a.rgb[i + 1] === b.rgb[i + 1] && a.rgb[i + 2] === b.rgb[i + 2]) continue;
       const d = deltaE00(a.lab[i], a.lab[i + 1], a.lab[i + 2], b.lab[i], b.lab[i + 1], b.lab[i + 2]);
-      sum += d; error[p] += d;
+      sum += d; error[p] += both ? d / 2 : d;
     }
     return { de00: sum / n, ssim: ssim(a.luma, b.luma, width, height), edgeF1: edgeF1(a.edges, b.edges, width, height) };
   };
-  const white = side(255), black = ref.opaque && out.opaque ? white : side(0);
+  const white = side(255), black = both ? side(0) : white;
   let solid = 0, leaks = 0;
   for (let i = 3; i < ref.rgba.length; i += 4) if (ref.rgba[i] === 255) { solid++; if (out.rgba[i] < 250) leaks++; }
   return {
