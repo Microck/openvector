@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-30T02:09:07.361Z",
+  "commit": "6168685cdff32681af106d9e82fd9d7bf8587780",
+  "set": "public",
+  "images": 101,
+  "setImages": 101,
+  "setDigest": "4cc4811c662c4b585c965aec10eecfa3cda1f71bbd468d304c30cd65a1a5df1b",
+  "only": null,
+  "baseline": "openvector",
+  "node": "v24.21.0",
+  "playwright": "1.65.1",
+  "chromium": "159.0.8154.6",
+  "platform": "linux 6.8.0-1047-oracle arm64",
+  "engines": [
+    {
+      "id": "autotrace",
+      "name": "AutoTrace",
+      "set": "color",
+      "settings": "command-line defaults, on the image flattened onto white",
+      "version": "0.40.0",
+      "imported": false
+    },
+    {
+      "id": "autotrace-16",
+      "name": "AutoTrace, 16 colors",
+      "set": "color",
+      "settings": "`-color-count 16`, on the image flattened onto white",
+      "version": "0.40.0",
+      "imported": false
+    },
+    {
+      "id": "imagetracer",
+      "name": "ImageTracer.js",
+      "set": "color",
+      "settings": "the 'default' preset",
+      "version": "1.2.6",
+      "imported": false
+    },
+    {
+      "id": "openvector",
+      "name": "OpenVector",
+      "set": "color",
+      "settings": "`openvector vectorize` with no options (automatic mode)",
+      "version": "0.1.7 (8bdd060)",
+      "imported": false
+    },
+    {
+      "id": "potrace",
+      "name": "Potrace",
+      "set": "bw",
+      "settings": "command-line defaults, on the image thresholded at 50% gray",
+      "version": "1.16",
+      "imported": false
+    },
+    {
+      "id": "vtracer",
+      "name": "VTracer",
+      "set": "color",
+      "settings": "library defaults",
+      "version": "1.0.0-alpha.4",
+      "imported": false
+    }
+  ],
+  "skipped": []
+}
