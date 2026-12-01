@@ -6,6 +6,12 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-01
+
+### Added
+
+- Add PNG-to-SVG and JPG-to-SVG guides to the website.
+
 ### Changed
 
 - License OpenVector application code under AGPL-3.0-only.
@@ -115,7 +121,8 @@ This initial desktop release did not include macOS downloads or an npm package.
 Its checks did not establish full reference parity or an entirely green strict
 native suite. See the [historical verification report](https://github.com/Microck/openvector/blob/v0.0.0/docs/verification.md).
 
-[Unreleased]: https://github.com/Microck/openvector/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/Microck/openvector/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/Microck/openvector/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Microck/openvector/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Microck/openvector/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Microck/openvector/compare/v0.1.3...v0.1.5
