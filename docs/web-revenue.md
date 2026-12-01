@@ -16,7 +16,7 @@ For AdSense, an original tutorial on tracing a logo, including the source PNG an
 
 ## Commercial volume
 
-The repository's MIT license grants commercial use, redistribution and sublicensing, subject to its notice requirement. A business can self-host the released engine or run the CLI. OpenVector can charge for its own hosted processing, support and service commitments. A browser-only counter is easy to reset, and file contents and tracing currently stay on the user's device. [MIT license](https://opensource.org/license/mit)
+AGPLv3 permits commercial use, self-hosting and redistribution under its terms. A business that distributes a covered build must make the corresponding source available to recipients. If it runs a modified version as a network service, it must offer the corresponding source to users who interact with it. OpenVector can charge for its own hosted processing, support and service commitments. A browser-only counter is easy to reset, and file contents and tracing currently stay on the user's device. [AGPLv3](https://opensource.org/license/agpl-3.0)
 
 Offer a separate opt-in batch endpoint for organizations. As an initial price test, allow **1,000 successful hosted conversions per organization per month**, then **$20 per additional 1,000**, prorated. Make the free cap a hard stop until an admin opts into billing. Ten paying organizations doing 5,000 conversions each would generate **$800/month gross**, before compute, storage, payment fees, support and tax. Count across the organization so multiple seats share the allowance. Volume measures usage, not company size. If the policy really depends on headcount or revenue, use a negotiated enterprise agreement with declared eligibility.
 

@@ -49,7 +49,7 @@ BEGIN
       VALUE "OriginalFilename", "openvector-gui.exe"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Microck"
     END
   END
   BLOCK "VarFileInfo"

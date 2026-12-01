@@ -6,7 +6,7 @@ exclude = ["vendor/gpui", "vendor/gpui_linux", "vendor/gpui_macos", "vendor/gpui
 [workspace.package]
 version = "0.1.7"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 publish = false
 
 [profile.test]

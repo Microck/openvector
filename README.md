@@ -9,7 +9,7 @@
     <a href="https://github.com/Microck/openvector/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/release-0.1.7.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/release-0.1.7.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="release 0.1.7"></picture></a>
     <a href="https://www.npmjs.com/package/openvector"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/npm/dt/openvector.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/npm/dt/openvector.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="npm total downloads"></picture></a>
     <a href="https://github.com/Microck/openvector/actions/workflows/source.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/ci/Microck/openvector.svg?workflow=source.yml&amp;branch=main&amp;variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/ci/Microck/openvector.svg?workflow=source.yml&amp;branch=main&amp;variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="source ci status"></picture></a>
-    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-MIT.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/license-MIT.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="MIT license"></picture></a>
+    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-AGPLv3.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/license-AGPLv3.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="AGPLv3 license"></picture></a>
   </p>
 </div>
 
@@ -175,7 +175,8 @@ the broader checks and their private fixture corpus.
 
 ## license
 
-application code is [mit licensed](LICENSE). third-party code, fonts, and icons
+copyright (c) 2026 Microck. application code is licensed under the
+[GNU Affero General Public License, version 3 only](LICENSE). third-party code, fonts, and icons
 retain their own licenses. packages must include their generated notices and
 editable source where required. qt-derived code has lgpl requirements; review the
 [distribution notes](docs/building.md) before a public binary release.

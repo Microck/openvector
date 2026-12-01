@@ -39,5 +39,5 @@ browser preview's attribution. Native binaries use the build and licensing
 requirements in [building](building.md). They are not downloaded as a fallback
 on import.
 
-The MIT license covers the project's source. Third-party code retains its own
+AGPL-3.0-only covers OpenVector's application code. Third-party code retains its own
 notices and license obligations; see the notices included with each build.

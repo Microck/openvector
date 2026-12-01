@@ -6,6 +6,10 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+### Changed
+
+- License OpenVector application code under AGPL-3.0-only.
+
 ## [0.1.7] - 2026-11-27
 
 ### Fixed

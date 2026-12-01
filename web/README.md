@@ -56,7 +56,7 @@ path to that directory, then load the supplied Caddyfile. It enables HTTPS,
 the isolation headers, cache revalidation, and compressed delivery. Switch
 releases together so the worker, JavaScript bindings, and Wasm match.
 
-The build includes the MIT license, third-party notices, and a source archive
+The build includes the AGPLv3 license, third-party notices, and a source archive
 at `/licenses/`. The source includes the Qt-derived stroke code and the build
 scripts needed to change it and rebuild the editor. Cargo and npm download the
 locked dependencies during a rebuild. Keep these files with every deployment.

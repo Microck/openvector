@@ -64,7 +64,7 @@ multi-platform archive; start with a clean staging directory when building
 a single-platform archive.
 
 The npm archive includes those native artifacts and notices, the npm
-loader and declarations, CLI launcher, this README, the MIT license and
+loader and declarations, CLI launcher, this README, the AGPLv3 license and
 package metadata. It also keeps the native build inputs at their existing
 paths:
 

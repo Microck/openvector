@@ -1556,7 +1556,7 @@ impl OpenVectorApp {
         let dialog = self.dialog.as_ref()?;
         if let Dialog::Form(form) = dialog { return Some(self.form_modal(form, cx)); }
         let (title, description) = match dialog {
-            Dialog::About => ("About OpenVector", "OpenVector traces bitmap images into vector shapes you can edit, then saves them as SVG, PDF, EPS, AI, DXF or EMF.\n\nFree and open source under the MIT License.".to_string()),
+            Dialog::About => ("About OpenVector", "OpenVector traces bitmap images into vector shapes you can edit, then saves them as SVG, PDF, EPS, AI, DXF or EMF.\n\nFree and open source under the GNU Affero General Public License, version 3.".to_string()),
             Dialog::PasteImage(_) => ("Replace image?", "Pasting a new image will discard your segmentation and background edits. Cancel to keep the current image.".to_string()),
             Dialog::BatchOverwrite(files) => ("Replace existing batch outputs?", files.join("\n")),
             Dialog::Form(_) => unreachable!("workflow dialogs return above"),

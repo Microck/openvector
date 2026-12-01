@@ -4,7 +4,7 @@
   "description": "Free, open-source raster-to-vector converter. Traces PNG, JPEG, GIF, BMP and TIFF images into SVG, PDF, EPS, AI, DXF and EMF from the CLI or Node.js.",
   "keywords": ["image-to-svg", "png-to-svg", "raster-to-vector", "vectorize", "image-tracing", "bitmap-tracing", "svg", "dxf", "cli"],
   "type": "module",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.19.0"
   },

@@ -21,7 +21,7 @@
       "decorative_cards": false,
       "nonessential_motion": false
     },
-    "license": "MIT for the independently authored implementation",
+    "license": "AGPL-3.0-only for the independently authored implementation",
     "price": "Free",
     "session_model": "Retain one shared core PRNG across processing operations in an application session. Native stage-by-stage captures show that anti-alias contour smoothing also consumes this state. Loading a new image does not reset it. A fresh CLI invocation starts a fresh session."
   },

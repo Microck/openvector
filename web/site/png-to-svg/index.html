@@ -38,7 +38,7 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
-        {"@type": "Question", "name": "Is converting PNG to SVG with OpenVector free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. OpenVector is free and open source under the MIT license, with no account, watermark or export limit."}},
+        {"@type": "Question", "name": "Is converting PNG to SVG with OpenVector free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit."}},
         {"@type": "Question", "name": "Is my PNG uploaded to a server?", "acceptedAnswer": {"@type": "Answer", "text": "No. The tracing engine runs in your browser as WebAssembly, so the PNG and the SVG stay on your device."}},
         {"@type": "Question", "name": "Does the SVG keep my PNG's transparent background?", "acceptedAnswer": {"@type": "Answer", "text": "When a PNG has transparency, the editor adds a transparency step before the color step, and you can also remove a solid background color so the logo exports with nothing behind it."}},
         {"@type": "Question", "name": "Can I convert a photo PNG to SVG?", "acceptedAnswer": {"@type": "Answer", "text": "You can, but photographs trace into thousands of small shapes and rarely make a useful vector. Logos, icons, flat illustrations and line art give the best results."}}
@@ -77,7 +77,7 @@ npx openvector batch icon-a.png icon-b.png --format svg --output-dir vectors</co
 
 <h2>Questions</h2>
 <h3>Is converting PNG to SVG with OpenVector free?</h3>
-<p>Yes. OpenVector is free and open source under the MIT license, with no account, watermark or export limit.</p>
+<p>Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit.</p>
 <h3>Is my PNG uploaded to a server?</h3>
 <p>No. The tracing engine runs in your browser as WebAssembly, so the PNG and the SVG stay on your device.</p>
 <h3>Does the SVG keep my PNG's transparent background?</h3>
