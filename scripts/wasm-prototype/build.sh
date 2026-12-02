@@ -5,7 +5,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 out=$(realpath -m "${1:?pass an output directory}")
 mkdir -p "$out"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$out/target}"
+mode=${2:-benchmark}
+case "$mode" in
+  benchmark|npm) ;;
+  *) echo "Choose benchmark or npm." >&2; exit 2 ;;
+esac
+export CARGO_TARGET_DIR="$(realpath -m "${CARGO_TARGET_DIR:-$out/target}")"
 stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
 cd "$stage"
@@ -33,6 +38,21 @@ openvector = { path = "../openvector" }
 serde_json = "1"
 TOML
 cd rust
+if [ "$mode" = npm ]; then
+  cargo metadata --format-version 1 > /dev/null
+  mkdir -p .cargo
+  cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml
+  mkdir -p "$stage/npm-wasm"
+  cp "$root/npm-wasm/"{README.md,compile.sh,index.d.ts,index.mjs,package.json,smoke.py} "$stage/npm-wasm/"
+  cp "$root/LICENSE" "$stage/LICENSE"
+  cp "$root/src/"{jpeg,tiff}-licenses.txt "$stage/src/"
+  bash "$stage/npm-wasm/compile.sh" "$out"
+  cp "$stage/LICENSE" "$out/"
+  cp "$stage/src/"{jpeg,tiff}-licenses.txt "$out/"
+  tar -czf "$out/source.tar.gz" -C "$stage" LICENSE npm-wasm rust src
+  npm pack --ignore-scripts --pack-destination "$out" "$out"
+  exit
+fi
 cargo build --release -p trace-prototype
 cp "$CARGO_TARGET_DIR"/release/trace-prototype "$out/native-trace"
 cargo rustc --release -p trace-prototype --target wasm32-unknown-emscripten -- \

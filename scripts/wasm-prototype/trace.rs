@@ -1,24 +1,30 @@
 use openvector::{
-    export_options::ExportOptions, image_document::ImageDocument, image_input,
+    document_controls::DocumentSettings, export_options::ExportOptions, image_document::ImageDocument,
+    image_input,
     palette::CoreSession, svg::export_svg, vector_output::VectorOutputInput,
 };
+#[cfg(target_os = "emscripten")]
+use openvector::export_options::ExportOptionsError;
 use serde_json::json;
 use std::fs;
 
 fn open(
     bytes: &[u8],
-    filename: &str,
+    filename: Option<&str>,
     shrink: bool,
 ) -> Result<
     (
         ImageDocument,
-        serde_json::Value,
+        DocumentSettings,
         openvector::pixel_input::DecodedImage,
     ),
     String,
 > {
-    let meta = image_input::resolve_image_filename(filename);
     let mut image = image_input::decode_image(bytes).map_err(|e| e.to_string())?;
+    let meta = filename.map_or_else(
+        || image_input::resolve_image_filename(&format!(".{}", image.format)),
+        image_input::resolve_image_filename,
+    );
     let (width, height) = (image.width, image.height);
     let mut document = ImageDocument::new(CoreSession::default());
     document.set_source(
@@ -44,11 +50,7 @@ fn open(
         }
     }
     let trace = document.run_automatic(&json!({"extension": meta.extension}))?;
-    Ok((
-        document,
-        serde_json::Value::Object(trace.settings.to_json()),
-        image,
-    ))
+    Ok((document, trace.settings, image))
 }
 
 fn render(document: &ImageDocument, options: ExportOptions) -> Result<String, String> {
@@ -75,7 +77,7 @@ fn render(document: &ImageDocument, options: ExportOptions) -> Result<String, St
 fn run(input: &str, output: &str) -> Result<f64, String> {
     let bytes = fs::read(input).map_err(|e| e.to_string())?;
     let start = std::time::Instant::now();
-    let (document, _, _) = open(&bytes, input, false)?;
+    let (document, _, _) = open(&bytes, Some(input), false)?;
     let svg = render(&document, ExportOptions::default())?;
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     fs::write(output, svg).map_err(|e| e.to_string())?;
@@ -89,6 +91,40 @@ pub extern "C" fn convert_png() -> f64 {
         fs::write("error.txt", e).unwrap();
         -1.0
     })
+}
+
+#[cfg(target_os = "emscripten")]
+#[unsafe(no_mangle)]
+pub extern "C" fn convert_image() -> i32 {
+    fn convert() -> Result<(), String> {
+        let options: serde_json::Value =
+            serde_json::from_slice(&fs::read("options.json").map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        if options.as_object().is_some_and(|fields| {
+            fields.keys().any(|key| !matches!(key.as_str(), "layout" | "thinStroke"))
+        }) {
+            return Err("SVG options are layout and thinStroke.".into());
+        }
+        let options = openvector::export_options::read_export_options(
+            &options,
+            ExportOptions::default(),
+        )
+        .map_err(|error| match error {
+            ExportOptionsError::Invalid => "Choose a valid layout and a boolean thinStroke.".into(),
+            other => other.to_string(),
+        })?;
+        let bytes = fs::read("input").map_err(|e| e.to_string())?;
+        let (document, _, _) = open(&bytes, None, false)?;
+        fs::write("output.svg", render(&document, options)?).map_err(|e| e.to_string())
+    }
+
+    match convert() {
+        Ok(()) => 0,
+        Err(error) => {
+            fs::write("error.txt", error).expect("Could not write the tracing error");
+            1
+        }
+    }
 }
 
 #[cfg(target_os = "emscripten")]

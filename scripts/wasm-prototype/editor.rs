@@ -117,12 +117,12 @@ fn dispatch() -> Result<(), String> {
         if command["action"] == "open" {
             let (document, settings, image) = open(
                 &fs::read("input").map_err(|e| e.to_string())?,
-                command["filename"].as_str().ok_or("Missing filename.")?,
+                Some(command["filename"].as_str().ok_or("Missing filename.")?),
                 command["shrink"].as_bool().unwrap_or(false),
             )?;
             let mut candidate = Editor {
                 document,
-                settings,
+                settings: Value::Object(settings.to_json()),
                 options: ExportOptions::default(),
             };
             let mut reply = candidate.command(&command)?;
