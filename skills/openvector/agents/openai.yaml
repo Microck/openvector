@@ -1,0 +1,14 @@
+interface:
+  display_name: openvector
+  short_description: Trace, tune, edit, and export with the openvector CLI
+  default_prompt: Use $openvector to inspect my images, choose tracing settings, and
+    produce verified vector exports.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
