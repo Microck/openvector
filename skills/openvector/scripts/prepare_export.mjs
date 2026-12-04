@@ -72,6 +72,9 @@ async function main() {
   }
   const { CoreSession } = await import(pathToFileURL(modulePath).href);
   const document = new CoreSession().createDocument();
+  if (typeof document.vectorExportInput !== 'function') {
+    throw new Error('This helper requires an OpenVector build with vectorExportInput(). Build this checkout and supply --module.');
+  }
   document.setSource(readFileSync(args.image), args.image);
   if (args.shrink) document.shrinkSource();
   // Match resolve_image_filename exactly: suffix matching is case-sensitive.
@@ -100,26 +103,17 @@ async function main() {
   if (result.state.status !== 0 || !result.state.fittingComplete) {
     throw new Error(`Tracing did not complete successfully (status ${result.state.status}).`);
   }
-  const snapshot = document.snapshot({ fitting: true, segmentation: 'regions' });
-  if (!snapshot.fitting?.complete || !snapshot.segmentation) {
-    throw new Error('Native snapshot lacks completed fitting or segmentation.');
-  }
-  const [width, height] = snapshot.dimensions.original;
   const output = {
-    width,
-    height,
-    geometry: snapshot.fitting.geometry,
-    palette: Array.from(snapshot.segmentation.palette),
-    hiddenRegions: Array.from(document.background().hiddenRegions),
+    ...document.vectorExportInput(),
     layout: 'grouped-cutouts',
     thinStroke: false,
     _trace: {
       sourceFilename: basename(args.image),
       extension,
       workflow,
-      dimensions: snapshot.dimensions,
-      settings: snapshot.settings,
-      randomState: snapshot.randomState,
+      dimensions: result.state.dimensions,
+      settings: result.state.settings,
+      randomState: result.state.randomState,
     },
   };
   writeFileSync(args.output, JSON.stringify(output) + '\n', { flag: 'wx' });

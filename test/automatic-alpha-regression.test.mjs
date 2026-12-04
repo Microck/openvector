@@ -36,6 +36,34 @@ function fixture() {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
     chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
+
+test('vector export input projects automatic color without altering the snapshot', () => {
+  const document = new native.CoreSession().createDocument();
+  assert.throws(() => document.vectorExportInput(), /completed fitted geometry/);
+  document.setSource(fixture(), 'transparent-red.png');
+  document.runAutomatic({extension: '.png'});
+
+  const {width, height, geometry, palette, hiddenRegions} = document.vectorExportInput();
+  assert.deepEqual([width, height], [48, 48]);
+  assert.deepEqual(hiddenRegions, []);
+  assert.deepEqual(geometry.regions.find(region => region.bgra[3] === 128).bgra, [0, 0, 255, 128]);
+  assert.ok(palette.some((_, i) => i % 4 === 0 && palette[i + 2] === 1 && palette[i + 3] === Math.fround(128 / 255)));
+  const snapshot = document.snapshot({fitting: true});
+  assert.deepEqual(snapshot.fitting.geometry.regions.find(region => region.bgra[3] === 128).bgra, [0, 0, 128, 128]);
+});
+
+test('vector export input keeps straight custom palette colors', () => {
+  const document = new native.CoreSession().createDocument();
+  document.setSource(fixture(), 'transparent-red.png');
+  const palette = [0, 0, 0, 0, 0, 0, 0.8, 128 / 255];
+  const {state} = document.runBatchImage({extension: '.png', advanced: true, category: 0, quality: 1,
+    paletteMode: 0, backgroundMode: 0, palette});
+  assert.equal(state.status, 0);
+  const input = document.vectorExportInput();
+  assert.deepEqual(input.palette, palette.map(Math.fround));
+  assert.deepEqual(input.geometry.regions.find(region => region.bgra[3] === 128).bgra, [0, 0, 204, 128]);
+});
+
 test('automatic transparent red remains straight RGB in SVG', () => {
   const document = new native.CoreSession().createDocument();
   document.setSource(fixture(), 'transparent-red.png');

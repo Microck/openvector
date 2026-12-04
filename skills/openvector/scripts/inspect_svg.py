@@ -33,7 +33,7 @@ def inspect(path):
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
     try:
         parser.Parse(raw, True)
-    except expat.ExpatError as error:
+    except (expat.ExpatError, LookupError) as error:
         raise ValueError(f"Invalid XML: {error}") from error
     root = ET.fromstring(raw)
     tag = lambda element: element.tag.rsplit("}", 1)[-1]

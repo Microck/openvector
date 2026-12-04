@@ -182,6 +182,13 @@ other opens. Both export calls need completed fitted geometry. See the
 [bitmap export](bitmap-export-contract.json) and
 [vector output](vector-output-contract.json) contracts.
 
+`vectorExportInput()` returns `{ width, height, geometry, palette, hiddenRegions }`
+for the CLI's `export-*` commands. It needs completed fitted geometry and uses
+the same straight-alpha colors and matching palette as `saveVector`. A
+`snapshot({ fitting: true })` instead reports the engine's numerical state.
+Set layout and format-specific options on the export input before writing it
+as JSON. For headless EMF, supply `referenceDevice` explicitly.
+
 ### Batches
 
 Create a batch with `session.createBatch(applicationDirectory, workingDirectory)`.

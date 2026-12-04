@@ -124,6 +124,14 @@ export interface FittedGeometry {
   }[];
 }
 
+export interface VectorExportInput {
+  width: number;
+  height: number;
+  geometry: FittedGeometry;
+  palette: number[];
+  hiddenRegions: number[];
+}
+
 /** Unrequested bulk sections are absent; requested unavailable sections are null. */
 export interface DocumentSnapshot extends DocumentSummary {
   original?: RasterImage | null;
@@ -429,6 +437,8 @@ export declare class ImageDocument {
   exportBitmap(format: string, scale?: number, flatten?: boolean): Buffer;
   /** Writes atomically only if the destination does not exist. Cancellation leaves no final file. */
   saveVector(filename: string, options: ExportOptions, progress?: (percent: number) => boolean): SaveVectorResult;
+  /** Returns straight-alpha fitted data for CLI export stages. Throws before fitting completes. */
+  vectorExportInput(): VectorExportInput;
   reset(): void;
 }
 

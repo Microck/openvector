@@ -66,7 +66,7 @@ Use the exact enum meanings, ranges, and processing order in [edits and tuning](
 
 ## Reuse fitted geometry
 
-Resolve `OPENVECTOR_SKILL_DIR` to the directory containing this file. The bundled bridge uses the native public Node addon and writes a new JSON file with fitted geometry, source dimensions, segmentation palette, hidden regions, explicit layout and trace metadata. Run it from a project containing `openvector`, or supply `--module /absolute/path/to/openvector/npm/index.mjs` for a known installation/build.
+Set `OPENVECTOR_SKILL_DIR` to this skill's directory. The helper needs a local package with `document.vectorExportInput()`. For a source build, pass `--module /absolute/path/to/openvector/npm/index.mjs`. OpenVector 0.1.8 supports [`saveVector`](references/setup-and-api.md#convert-once-export-several-times) but lacks this helper's API.
 
 ```sh
 node "$OPENVECTOR_SKILL_DIR/scripts/prepare_export.mjs" logo.png --output fitted.json
@@ -88,7 +88,7 @@ for fmt in ("svg", "pdf", "dxf"):
         output.write(result.stdout)
 ```
 
-Keep the segmentation palette for DXF. For EMF, add `referenceDevice` with positive-int32 `[x,y]` pairs named `pixels`, `millimeters`, and `micrometers`; obtain the intended measurements rather than inventing a display. For requested output dimensions, supply both `outputWidth` and `outputHeight` as positive int32 values.
+Keep the export palette for DXF. For EMF, add `referenceDevice` with positive-int32 `[x,y]` pairs named `pixels`, `millimeters`, and `micrometers`; obtain the intended measurements rather than inventing a display. For requested output dimensions, supply both `outputWidth` and `outputHeight` as positive int32 values.
 
 ## Validate and report the deliverable
 

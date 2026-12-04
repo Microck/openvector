@@ -381,6 +381,20 @@ impl ImageDocument {
     }
 
     #[napi]
+    pub fn vector_export_input<'env>(&self, env: Env) -> Result<Object<'env>> {
+        let geometry = self.inner.presentation_geometry()
+            .ok_or_else(|| engine_error("Document export needs completed fitted geometry."))?;
+        let state = self.inner.state();
+        let mut input = Object::new(&env)?;
+        input.set("width", state.original.width as u32)?;
+        input.set("height", state.original.height as u32)?;
+        input.set("geometry", snapshot::fitted_geometry(env, &geometry)?)?;
+        input.set("palette", self.inner.presentation_palette(&geometry))?;
+        input.set("hiddenRegions", snapshot::indices(&env, &self.inner.background_state().hidden_regions)?)?;
+        Ok(input)
+    }
+
+    #[napi]
     pub fn reset(&mut self) { self.inner.reset(); }
 }
 
