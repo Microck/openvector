@@ -151,6 +151,15 @@ calls are synchronous. the [api guide](docs/usage.md) covers progress, cancellat
 batches, editing, snapshots, and profile storage. the package never downloads a
 binary or falls back to the javascript reference implementation on import.
 
+## ai agents
+
+The [openvector skill](skills/openvector/SKILL.md) guides AI agents through the CLI,
+including batch conversion, palettes, edit plans, profiles, tracing stages, and exports.
+It includes detailed references and helpers for reusable fitted geometry and SVG inspection.
+
+Copy the complete `skills/openvector/` directory into your agent's skills directory,
+or point the agent at its `SKILL.md`. Keep the references, scripts, and assets together.
+
 ## development
 
 ```sh

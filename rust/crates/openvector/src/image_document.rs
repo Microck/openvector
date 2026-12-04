@@ -63,12 +63,11 @@ impl ImageDocument{
     }
     /// Match the output geometry's color space in serializers that name colors
     /// from the palette (notably DXF layer tables).
-    pub fn presentation_palette(&self)->Vec<f32>{
+    pub fn presentation_palette(&self,geometry:&FittedGeometry)->Vec<f32>{
         let palette=self.state.segmentation.as_ref().map_or(&[][..],|s|s.palette.as_slice());
         if self.automatic_palettes.is_empty()&&!self.segmentation_palette_premultiplied{return palette.to_vec();}
         // The mutable settings palette can differ from fitted edited regions.
         // DXF layer names must correspond to the exact colors it draws.
-        let Some(geometry)=self.presentation_geometry() else{return palette.to_vec()};
         let mut seen=std::collections::HashSet::new();
         let mut output=Vec::new();
         for region in &geometry.regions{
@@ -271,7 +270,7 @@ impl ImageDocument{
         if input.reference_device.is_none()&&path.as_os_str().as_encoded_bytes().ends_with(b".emf"){
             input.reference_device=Some(crate::emf::EmfDevice::current_display().map_err(|e|e.to_string())?);
         }
-        let palette=self.presentation_palette();
+        let palette=self.presentation_palette(&geometry);
         input.palette=&palette;
         input.dxf_curve_mode=match options.curve_mode{crate::export_options::CurveMode::Splines=>crate::dxf::DxfCurveMode::Splines,crate::export_options::CurveMode::SparseLines=>crate::dxf::DxfCurveMode::SparseLines,crate::export_options::CurveMode::DenseLines=>crate::dxf::DxfCurveMode::DenseLines};
         let progress=&mut self.state.progress;let cancel=&self.cancel;

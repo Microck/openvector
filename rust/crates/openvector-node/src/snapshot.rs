@@ -158,7 +158,7 @@ fn array<'env, T, U: ToNapiValue>(env: &'env Env, values: impl ExactSizeIterator
     Ok(output)
 }
 
-fn indices<'env>(env: &'env Env, values: &[usize]) -> Result<Array<'env>> {
+pub(crate) fn indices<'env>(env: &'env Env, values: &[usize]) -> Result<Array<'env>> {
     array(env, values.iter(), |&value| Ok(value as f64))
 }
 
@@ -183,7 +183,7 @@ fn contours<'env>(env: Env, geometry: &openvector::contours::Geometry) -> Result
     Ok(object)
 }
 
-fn fitted_geometry<'env>(env: Env, geometry: &openvector::contour_fitting::FittedGeometry) -> Result<Object<'env>> {
+pub(crate) fn fitted_geometry<'env>(env: Env, geometry: &openvector::contour_fitting::FittedGeometry) -> Result<Object<'env>> {
     let nodes = array(&env, geometry.nodes.iter(), |node| {
         let mut object = Object::new(&env)?;
         object.set("x", node.x)?; object.set("y", node.y)?;
