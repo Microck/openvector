@@ -6,6 +6,23 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Add the `openvector-wasm` npm package for tracing images into SVG in a browser or worker.
+- Add the OpenVector CLI agent skill (`skills/openvector`) and new website guides, about, and terms pages.
+
+### Changed
+
+- Upgrade the shared Rust tracing engine with render-aware curve fitting, back-to-front paint layers, fitted region gradients, JPEG block partitioning, and compact SVG export across desktop, CLI, Node.js, web, and Wasm.
+
+### Fixed
+
+- Preserve fitted gradient paints in PNG, JPEG, BMP, and TIFF bitmap exports across CLI, desktop, and Node.js.
+- Fix straight-alpha handling in staged exports and SVG inspection error reporting.
+- Redirect mangled editor links to `/editor/`.
+
 ## [0.1.8] - 2026-12-01
 
 ### Added
@@ -121,7 +138,8 @@ This initial desktop release did not include macOS downloads or an npm package.
 Its checks did not establish full reference parity or an entirely green strict
 native suite. See the [historical verification report](https://github.com/Microck/openvector/blob/v0.0.0/docs/verification.md).
 
-[Unreleased]: https://github.com/Microck/openvector/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/Microck/openvector/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Microck/openvector/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/Microck/openvector/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Microck/openvector/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Microck/openvector/compare/v0.1.5...v0.1.6
