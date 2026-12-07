@@ -16,3 +16,7 @@
 # stop showing up as duplicate pages in Search Console.
 /licenses/*
   X-Robots-Tag: noindex
+
+# Example exports are downloads that illustrate the guides, not pages.
+/examples/*
+  X-Robots-Tag: noindex

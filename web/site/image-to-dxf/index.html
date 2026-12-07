@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convert an image to DXF for laser cutting and CNC · OpenVector</title>
+<meta name="description" content="Turn a PNG or JPEG into a DXF file for laser cutters, CNC routers, plotters and CAD. Compare spline and line modes, set layers per color and scale the drawing correctly.">
+<link rel="canonical" href="https://openvector.app/image-to-dxf/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/image-to-dxf/">
+<meta property="og:title" content="Convert an image to DXF for laser cutting and CNC">
+<meta property="og:description" content="Turn a PNG or JPEG into a DXF file for laser cutters, CNC routers, plotters and CAD. Compare spline and line modes, set layers per color and scale the drawing correctly.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/image-to-dxf/",
+      "url": "https://openvector.app/image-to-dxf/",
+      "name": "Convert an image to DXF for laser cutting and CNC",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-07"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Image to DXF for laser cutting and CNC",
+          "item": "https://openvector.app/image-to-dxf/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is the DXF converter free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. OpenVector is free and open source, with no account, watermark or export limit, and the image is never uploaded."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why is my DXF tiny when I open it?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "OpenVector writes one source pixel as 1/72 of a unit and the header declares millimeters, so a 120 pixel image opens about 1.7 mm wide. Scale it to the size you need in your software."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Should I use splines or lines?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Use splines if your software reads them, for the smallest file and smoothest cut. Use dense lines, the default, for the widest compatibility."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I put each color on its own layer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The Grouped cutouts layout writes one DXF layer per color, named after the color value."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
+<main>
+<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
+<h1>Image to DXF for laser cutting and CNC</h1>
+<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<p>DXF is the drawing exchange format that laser cutters, CNC routers, plasma cutters, plotters and CAD programs read. OpenVector can trace a raster image and write the outlines straight to DXF, free and in your browser. This page explains the DXF options and the one step people most often miss: scaling.</p>
+<p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2>Steps</h2>
+<ol>
+<li>Open the image in the <a href="/editor/">editor</a>. High contrast artwork works best: a black design on white, a silhouette or a simple logo.</li>
+<li>In Basic mode, choose Two colors for a single-material cut. Two colors gives one set of outlines with clear inside and outside shapes.</li>
+<li>On Review, use Remove background to hide the background shape if you only want the design's outline.</li>
+<li>On Export, choose DXF, then a curve mode and a shape layout as described below, and save.</li>
+<li>Import the DXF into your laser or CAD software, scale it to the real size and assign cut or engrave settings per layer.</li>
+</ol>
+
+<h2>Curve modes</h2>
+<p>DXF readers differ in how well they handle curves, so OpenVector offers three ways to write them. All three describe the same traced shapes. Here is what each produced for the five-color, 120 pixel sample logo:</p>
+<table>
+<tr><th>Mode</th><th>What it writes</th><th>Sample result</th><th>Use it when</th></tr>
+<tr><td>Splines</td><td>Each curve as a degree-three SPLINE entity</td><td>32 splines and 4 lines, 30 KB</td><td>Your software reads splines: most CAD programs and many modern laser tools. Smallest file and smoothest cut.</td></tr>
+<tr><td>Sparse lines</td><td>Curves sampled into fewer straight segments</td><td>682 lines, 169 KB</td><td>Older software that only understands lines, and you want a lighter file.</td></tr>
+<tr><td>Dense lines</td><td>Curves sampled into many short straight segments</td><td>932 lines, 225 KB</td><td>Maximum compatibility. This is the default.</td></tr>
+</table>
+<p>You can download the <a href="/examples/sample-splines.dxf">spline DXF of the sample</a> to test how your software reads it.</p>
+<p>If a machine stutters on curves made of many short lines, try Splines. If your software shows nothing or an error, try Dense lines.</p>
+
+<h2>Shape layouts and layers</h2>
+<p>The shape layout decides whether shapes overlap. For cutting, overlap matters, because overlapping outlines mean the laser cuts the same area twice.</p>
+<ul>
+<li><b>Stacked</b> writes each shape whole, with later shapes on top of earlier ones. Fine for engraving previews, not for cutting.</li>
+<li><b>Cut out</b> gives each shape holes where others sit, so no outlines overlap.</li>
+<li><b>Grouped cutouts</b> is the same as Cut out, with one DXF layer per color. Layers are named from the color, such as <code>F2B134FF</code>, so you can assign a different power or speed to each color in your laser software.</li>
+</ul>
+<p>A practical pattern is to use colors as operations: trace with two or three colors, then map one color layer to cut, one to score and one to engrave.</p>
+
+<h2>Scaling the drawing</h2>
+<p>OpenVector writes DXF coordinates at 72 units per inch of the source: one source pixel is 1/72 of a unit. A 120 pixel image therefore comes out about 1.67 units wide. The file header declares millimeters, so software that reads the header shows the drawing about 1.7 mm wide. This is expected. Scale the drawing to the size you need in your laser or CAD software before cutting, and lock the aspect ratio so it does not distort.</p>
+<p>SVG exports use the same rule, one source pixel per point, so a 120 pixel image becomes a 120 point (42.3 mm) SVG. If your laser software imports SVG reliably, that can be a quicker route to the right physical size.</p>
+
+<h2>Tips for cleaner cuts</h2>
+<ul>
+<li>Raise Minimum pixels per region in the advanced segmentation step to drop tiny islands that would fall out of the material.</li>
+<li>Lower Curve complexity for fewer nodes and smoother machine motion.</li>
+<li>Keep Detect sharp corners on for mechanical parts and lettering.</li>
+<li>Check the outline in the Paths view before exporting; every point you see becomes machine movement.</li>
+<li>For stencils, remember that enclosed parts of letters such as O and A fall out unless you add bridges in your CAD software.</li>
+</ul>
+
+<h2>Batch conversion</h2>
+<p>The <a href="https://github.com/Microck/openvector/releases/latest">desktop app</a> and the <a href="/command-line/">command line tool</a> convert many images to DXF with the same settings:</p>
+<pre><code>npx openvector vectorize part.png --output part.dxf --dxf-mode splines --layout grouped-cutouts
+npx openvector batch a.png b.png c.png --format dxf --output-dir dxf</code></pre>
+
+<h2>Questions</h2>
+<h3>Is the DXF converter free?</h3>
+<p>Yes. OpenVector is free and open source, with no account, watermark or export limit, and the image is never uploaded.</p>
+<h3>Why is my DXF tiny when I open it?</h3>
+<p>OpenVector writes one source pixel as 1/72 of a unit and the header declares millimeters, so a 120 pixel image opens about 1.7 mm wide. Scale it to the size you need in your software.</p>
+<h3>Should I use splines or lines?</h3>
+<p>Use splines if your software reads them, for the smallest file and smoothest cut. Use dense lines, the default, for the widest compatibility.</p>
+<h3>Can I put each color on its own layer?</h3>
+<p>Yes. The Grouped cutouts layout writes one DXF layer per color, named after the color value.</p>
+<footer>
+<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
+<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
+<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
+</footer>
+</main>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</html>

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to vectorize a logo for free · OpenVector</title>
+<meta name="description" content="Turn a pixel logo into clean vector shapes for print, signage and the web. Prepare the image, set the palette, fix regions by hand and export SVG, PDF, EPS or AI.">
+<link rel="canonical" href="https://openvector.app/logo-to-vector/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/logo-to-vector/">
+<meta property="og:title" content="How to vectorize a logo for free">
+<meta property="og:description" content="Turn a pixel logo into clean vector shapes for print, signage and the web. Prepare the image, set the palette, fix regions by hand and export SVG, PDF, EPS or AI.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/logo-to-vector/",
+      "url": "https://openvector.app/logo-to-vector/",
+      "name": "How to vectorize a logo for free",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-07"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Vectorize a logo",
+          "item": "https://openvector.app/logo-to-vector/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Will the text in my logo stay editable?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Tracing turns letters into outlines. To edit the wording, retype it in a vector editor with the original font."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which format do printers want?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Most print shops accept PDF or EPS. Many also accept AI and SVG."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I match exact brand colors?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. In Hand-pick settings, open the palette and type the exact red, green and blue values for each swatch."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is the logo uploaded anywhere?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. OpenVector traces in your browser and the file never leaves your device."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
+<main>
+<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
+<h1>Vectorize a logo</h1>
+<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<p>Many small businesses only have their logo as a PNG or JPEG pulled from a website or an old email. That works on screen but falls apart on a banner, a shirt or a sign. Vectorizing recreates the logo as shapes with curved outlines, so any print shop can use it at any size. This guide shows how to do it with OpenVector, free and in your browser.</p>
+<p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2>Before you start</h2>
+<ul>
+<li><b>Find the best source.</b> Use the largest, least compressed copy you have. A PNG beats a JPEG, and the original file beats a screenshot.</li>
+<li><b>Crop tightly.</b> Remove unrelated content around the logo before you open it; every extra element becomes extra shapes.</li>
+<li><b>Count the colors.</b> Most logos use two to six flat colors. Knowing the number helps you choose a Fixed palette.</li>
+<li><b>Know about text.</b> Tracing turns lettering into outlines, not editable text. If you know the font, retyping the wording and keeping only the traced symbol often looks better.</li>
+</ul>
+
+<h2>Steps</h2>
+<ol>
+<li>Open the logo in the <a href="/editor/">editor</a>.</li>
+<li>Choose Basic mode. For Image type, choose Artwork without blending for crisp flat logos, or Artwork with blended edges when the edges are soft or anti-aliased. For Input quality, choose High for a clean PNG and Medium or Low for a blurry or compressed file.</li>
+<li>For Color mode, choose Two colors for a one-color mark on a background, or Fixed palette with the number of colors you counted.</li>
+<li>If the PNG has transparency, choose Leave transparent on the Transparency step so the vector has nothing behind it.</li>
+<li>On Review, compare the result with the original by holding B, and check the curve points with Paths.</li>
+<li>Fix any problems with Edit result or Remove background, described below.</li>
+<li>Export as SVG for the web, and as PDF or EPS for printers.</li>
+</ol>
+
+<h2>Getting the colors exact</h2>
+<p>Brand colors matter. If the traced colors drift, go to Hand-pick settings and open the Palette page. Click any swatch to type its exact red, green, blue and alpha values, or use the color picker on the source image. Revert palette goes back to the automatic suggestion. When the palette is right, every shape of that color in the export uses exactly that value.</p>
+
+<h2>Cleaning up by hand</h2>
+<p>Choose Edit result to work on the color regions before the curves are fitted:</p>
+<ul>
+<li><b>Fill</b> recolors a whole region with the selected color, for example a speck inside a letter.</li>
+<li><b>Pencil</b> paints individual pixels, which helps close a gap between two letters that merged.</li>
+<li><b>Zap</b> removes a small region by merging it into what surrounds it.</li>
+<li><b>Undo, Redo and Revert</b> step through or discard the edits.</li>
+</ul>
+<p>When you choose Next, the engine refits the curves around the edited regions. Remove background works on the finished shapes instead: click a shape with Erase to hide it from every export.</p>
+
+<h2>Exporting for different uses</h2>
+<table>
+<tr><th>Use</th><th>Format and options</th></tr>
+<tr><td>Website, app, Figma</td><td>SVG, stacked layout for the smallest file</td></tr>
+<tr><td>Print shop, merchandise</td><td>PDF or EPS. Compact EPS makes a smaller file.</td></tr>
+<tr><td>Adobe Illustrator</td><td>AI, or SVG and PDF, which Illustrator also opens</td></tr>
+<tr><td>Vinyl signs, cut lettering</td><td>SVG or DXF with cutouts, see <a href="/svg-for-cutting-machines/">SVG for cutting machines</a></td></tr>
+<tr><td>Office documents on Windows</td><td>EMF</td></tr>
+<tr><td>A large PNG for social media</td><td>Bitmap export at 4x or more</td></tr>
+</table>
+<p>The Grouped cutouts layout puts all shapes of one color into one group, which makes it easy to recolor the logo later in a vector editor.</p>
+
+<h2>Checking the result</h2>
+<p>Open the SVG in a browser and zoom in to 800% or more. Edges should be smooth, and there should be no hairline gaps between shapes. If you see faint lines between touching shapes in the cutout layouts, that is anti-aliasing in the viewer; OpenVector adds small backing shapes behind holes to hide those seams, and they do not appear in print. Check that the number of shapes is reasonable: a three-color logo with 200 paths still has noise to remove.</p>
+<p>Make sure you have the right to use and reproduce the logo you vectorize, especially if it belongs to another company.</p>
+
+<h2>Questions</h2>
+<h3>Will the text in my logo stay editable?</h3>
+<p>No. Tracing turns letters into outlines. To edit the wording, retype it in a vector editor with the original font.</p>
+<h3>Which format do printers want?</h3>
+<p>Most print shops accept PDF or EPS. Many also accept AI and SVG.</p>
+<h3>Can I match exact brand colors?</h3>
+<p>Yes. In Hand-pick settings, open the palette and type the exact red, green and blue values for each swatch.</p>
+<h3>Is the logo uploaded anywhere?</h3>
+<p>No. OpenVector traces in your browser and the file never leaves your device.</p>
+<footer>
+<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
+<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
+<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
+</footer>
+</main>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</html>

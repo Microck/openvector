@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Image to SVG from the command line and Node.js · OpenVector</title>
+<meta name="description" content="Convert PNG and JPEG images to SVG, PDF or DXF from a terminal, a script or a build step with the free openvector npm package. Single files, batches, settings and the Node API.">
+<link rel="canonical" href="https://openvector.app/command-line/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/command-line/">
+<meta property="og:title" content="Image to SVG from the command line and Node.js">
+<meta property="og:description" content="Convert PNG and JPEG images to SVG, PDF or DXF from a terminal, a script or a build step with the free openvector npm package. Single files, batches, settings and the Node API.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/command-line/",
+      "url": "https://openvector.app/command-line/",
+      "name": "Image to SVG from the command line and Node.js",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-07"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Command line and Node.js guide",
+          "item": "https://openvector.app/command-line/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does the npm package need Rust or a download at install?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Native binaries for each supported platform are included in the package, and it never downloads anything at run time."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which Node.js version do I need?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Node.js 22.19 or later."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can the CLI overwrite my files?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Only with --force for vectorize, or --overwrite replace for batch. It never modifies the source image."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
+<main>
+<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
+<h1>Command line and Node.js guide</h1>
+<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<p>The OpenVector engine is published on npm as <a href="https://www.npmjs.com/package/openvector">openvector</a>. It includes a command line tool and a Node.js library with native binaries for Linux (x64 and arm64), Windows x64 and macOS (Apple silicon and Intel). It runs offline, never downloads anything at run time, and gives the same results as the editor.</p>
+
+<h2>Install</h2>
+<p>You need Node.js 22.19 or later.</p>
+<pre><code>npx openvector --help            # run without installing
+npm install -g openvector        # or install the command globally
+npm install openvector           # or add it to a project</code></pre>
+
+<h2>Convert one image</h2>
+<pre><code>openvector vectorize logo.png --output logo.svg
+openvector vectorize logo.png --output logo.pdf
+openvector vectorize logo.png > logo.svg
+openvector vectorize logo.png --output logo@4x.png --scale 4</code></pre>
+<p><code>vectorize</code> reads PNG, JPEG, GIF, BMP or TIFF and runs the fully automatic workflow. The output extension chooses the format: SVG, PDF, EPS, AI, DXF or EMF for vectors, or PNG, JPEG, BMP or TIFF to render the traced result as a bitmap. Writing to standard output gives SVG unless you pass <code>--format</code>.</p>
+<p>Useful options:</p>
+<table>
+<tr><th>Option</th><th>Effect</th></tr>
+<tr><td><code>--layout</code></td><td><code>grouped-cutouts</code> (default), <code>cutouts</code> or <code>stacked</code></td></tr>
+<tr><td><code>--dxf-mode</code></td><td><code>dense-lines</code> (default), <code>sparse-lines</code> or <code>splines</code></td></tr>
+<tr><td><code>--thin-stroke</code></td><td>Adds thin outlines in each shape's color</td></tr>
+<tr><td><code>--compact</code></td><td>Smaller EPS output</td></tr>
+<tr><td><code>--scale</code>, <code>--flatten</code></td><td>Bitmap size, and permission to drop transparency for non-PNG formats</td></tr>
+<tr><td><code>--shrink-source</code></td><td>Reduces images above 1.6 megapixels before processing</td></tr>
+<tr><td><code>--force</code></td><td>Replaces an existing output file</td></tr>
+</table>
+<p>The tool never overwrites a file unless you pass <code>--force</code>, never modifies the source image, and only writes the output after the conversion succeeds. Errors go to standard error with exit status 1. EMF output reads the current display's size; on a headless server, use the <code>export-emf</code> command with explicit display measurements.</p>
+
+<h2>Convert a batch</h2>
+<pre><code>mkdir vectors
+openvector batch *.png --format svg --output-dir vectors
+openvector batch a.png b.png --settings batch.json --overwrite replace</code></pre>
+<p>Batch formats are SVG, EPS, PDF, AI and DXF, with AI as the default. Existing files are skipped unless you pass <code>--overwrite replace</code>. The command prints a JSON summary, continues past files that fail, and exits with 1 if any did. Ctrl-C stops at the next safe point and prints a cancelled summary.</p>
+<p>A settings file fixes the choices that automatic mode would otherwise make. For two-color line art on a transparent background:</p>
+<pre><code>{"category": 2, "quality": 0, "paletteMode": 1, "colorCount": 2, "backgroundMode": 0}</code></pre>
+<p><code>category</code> is 0 for photograph, 1 for blended artwork, 2 for flat artwork and 3 for automatic. <code>quality</code> is 0 high, 1 medium, 2 low and 3 automatic. <code>backgroundMode</code> is 0 to keep transparency, 1 for white and 3 for automatic. Batch flattens to white by default.</p>
+
+<h2>Saved profiles and edits</h2>
+<p>Named profiles store advanced settings and can be shared between the desktop app, the CLI and scripts:</p>
+<pre><code>openvector profiles save --file profiles.json --name Logo --input profile.json
+openvector vectorize logo.png --profile Logo --profiles-file profiles.json --output logo.svg</code></pre>
+<p>An edit plan applies the editor's Fill, Pencil and Zap tools and background removal from a JSON file, so a manual fix can be repeated:</p>
+<pre><code>openvector vectorize logo.png --edits edits.json --output edited.svg</code></pre>
+
+<h2>Use it from Node.js</h2>
+<pre><code>import { readFileSync } from 'node:fs';
+import { CoreSession } from 'openvector';
+
+const document = new CoreSession().createDocument();
+document.setSource(readFileSync('logo.png'), 'logo.png');
+document.runAutomatic({ extension: '.png' });
+const saved = document.saveVector('logo.svg', { layout: 'cutouts' });
+if (saved.status !== 0 || saved.error) throw new Error(saved.error?.message);</code></pre>
+<p>Calls are synchronous. <code>saveVector</code> never overwrites an existing path. Progress callbacks can cancel long work, and <code>exportBitmap</code> renders PNG, JPEG, BMP or TIFF bytes. The <a href="https://github.com/Microck/openvector/blob/main/docs/usage.md">API guide</a> covers stages, editing, batches and profiles in full.</p>
+
+<h2>In a build step</h2>
+<p>Because the same input and settings give the same output on every run, the package suits build pipelines that turn a folder of PNG icons into SVG:</p>
+<pre><code>{
+  "scripts": {
+    "icons": "openvector batch icons/*.png --format svg --output-dir public/icons --overwrite replace"
+  }
+}</code></pre>
+<p>Windows on ARM needs the x64 build of Node.js, and Alpine (musl) is not supported.</p>
+
+<h2>Questions</h2>
+<h3>Does the npm package need Rust or a download at install?</h3>
+<p>No. Native binaries for each supported platform are included in the package, and it never downloads anything at run time.</p>
+<h3>Which Node.js version do I need?</h3>
+<p>Node.js 22.19 or later.</p>
+<h3>Can the CLI overwrite my files?</h3>
+<p>Only with --force for vectorize, or --overwrite replace for batch. It never modifies the source image.</p>
+<footer>
+<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
+<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
+<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
+</footer>
+</main>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</html>

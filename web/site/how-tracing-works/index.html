@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How image tracing works, stage by stage · OpenVector</title>
+<meta name="description" content="The stages OpenVector uses to turn pixels into vector paths: classification, palette, segmentation, smoothing and curve fitting, explained on a real 120 pixel logo.">
+<link rel="canonical" href="https://openvector.app/how-tracing-works/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/how-tracing-works/">
+<meta property="og:title" content="How image tracing works, stage by stage">
+<meta property="og:description" content="The stages OpenVector uses to turn pixels into vector paths: classification, palette, segmentation, smoothing and curve fitting, explained on a real 120 pixel logo.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/how-tracing-works/",
+      "url": "https://openvector.app/how-tracing-works/",
+      "name": "How image tracing works, stage by stage",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-07"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How image tracing works",
+          "item": "https://openvector.app/how-tracing-works/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What algorithm does OpenVector use?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "It reduces the image to a palette, segments pixels into color regions, smooths the region borders and fits cubic Bezier curves to them. Each stage has its own controls in Advanced mode."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does my trace have too many shapes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Usually the palette has too many colors or small specks survive segmentation. Lower the color count or raise Minimum pixels per region."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does tracing run on a server?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Every stage runs on your device, in a WebAssembly worker in the browser or natively in the desktop app and CLI."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
+<main>
+<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
+<h1>How image tracing works</h1>
+<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<p>Image tracing turns a grid of pixels into a set of filled shapes with curved outlines. OpenVector does this in five stages. Each stage takes the previous result and refines it, and each one has controls in the editor's Advanced mode. This page follows a 120 by 120 pixel, five-color logo through every stage.</p>
+<figure><img src="/sample.png" width="240" height="240" alt="Sample logo used in this guide" style="image-rendering:pixelated"><figcaption>The source: a 120 pixel PNG of a sun over two hills.</figcaption></figure>
+
+<h2>1. Classification</h2>
+<p>First the engine looks at the whole image and decides what kind of picture it is: a photograph, artwork with blended edges, or artwork without blending. It also checks whether the image has transparency and guesses the input quality. These answers choose sensible defaults for every later stage. In Basic mode you can override them; Fully automatic uses them as they are.</p>
+<p>For the sample logo, the classifier chose artwork. The file name matters a little: the engine treats a <code>.jpeg</code> differently from a <code>.png</code>, because JPEG files usually carry compression noise.</p>
+
+<h2>2. Palette</h2>
+<p>Next, the engine reduces the image to a small set of colors. Every pixel will later belong to exactly one of them, and every color becomes at least one shape. For the sample it found five: cream <code>#F3EAD8</code>, dark teal <code>#1F4E5A</code>, yellow <code>#F2B134</code>, orange <code>#E2603B</code> and green <code>#2C7A6B</code>.</p>
+<p>In Advanced mode the Palette page shows candidate palettes from 2 up to 24 colors. You can add a color, delete the last one, edit any swatch numerically, pick a color from the source, or go back to the source colors. A wrong palette is the most common cause of a poor trace, so this is the stage worth checking first.</p>
+
+<h2>3. Segmentation</h2>
+<p>Segmentation assigns every pixel to a palette color and groups touching pixels of the same color into regions. The anti-aliased pixels along an edge, which mix two colors, have to be given to one side or the other here.</p>
+<p>The controls are Complexity, which decides how much detail survives; Minimum pixels per region, which merges specks smaller than the limit into their neighbors; Artifact rejection, from none to aggressive, which removes compression debris; and Cluster colors. Switch the viewer to Segmentation to see the regions as flat color.</p>
+<p>This is also where you can edit by hand. The Pencil paints pixels with a palette color, Fill recolors a whole region, and Zap removes a region by merging it into its surroundings. Undo, Redo and Revert walk the edit history.</p>
+
+<h2>4. Smoothing</h2>
+<p>Region borders follow pixel edges, so they are made of tiny horizontal and vertical steps. Smoothing replaces that staircase with a smooth line through it. The Smoothness slider sets how strongly steps are averaged away. Detect sharp corners keeps real corners, such as the tip of a star, from being rounded off.</p>
+
+<h2>5. Curve fitting</h2>
+<p>Finally, the smoothed outlines are fitted with cubic Bezier curves, the same curves used by SVG, PDF and Illustrator. Curve complexity trades accuracy against the number of curve points: a lower value gives fewer, longer curves that are easier to edit; a higher value follows the outline more closely.</p>
+<p>Turn on Paths in the viewer to see every anchor point. In the sample, the dark teal sky is described by just six curve segments.</p>
+<pre><code>M 20.04 30.00 C 29.25 17.60 44.48 9.86 59.96 10.06
+C 75.49 9.80 90.81 17.54 100.05 29.99 ...</code></pre>
+<p>That is the start of the sky path from the exported SVG. Coordinates are in points, and one source pixel becomes one point, so the 120 pixel image is 120 points (about 4.2 cm) wide before you scale it.</p>
+<figure><img src="/sample-paths.svg" width="240" height="240" alt="Curve points of the traced sample"><figcaption>The fitted paths of the sample, with their curve points.</figcaption></figure>
+
+<h2>What comes out</h2>
+<p>The finished trace is a set of colored regions with outer boundaries and holes. Exporting decides how they are written. In the stacked layout, shapes overlap and later ones cover earlier ones, which gives the smallest file. In the cutout layouts, each shape gets holes where other shapes sit, so nothing overlaps. For the sample, the stacked SVG has 5 paths in 1,270 bytes; the cutout SVG has 8 paths in 2,653 bytes. <a href="/vector-formats/">Vector file formats compared</a> covers the layouts and formats.</p>
+
+<h2>Why photos trace badly</h2>
+<p>A photograph has smooth gradients and thousands of slightly different colors. A palette of even 24 colors turns those gradients into bands, and segmentation splits the bands into many irregular regions. The result looks like a poster effect and the file is often larger than the JPEG. For photos, keep the raster image, or trace only a simplified, high-contrast version.</p>
+
+<h2>Where the stages run</h2>
+<p>All five stages run on your device. In the browser editor, they run in a WebAssembly worker so the interface stays responsive and a running trace can be cancelled. The desktop app, the command line tool and the Node.js library use the same Rust engine, so the same image and settings give the same geometry everywhere.</p>
+
+<h2>Questions</h2>
+<h3>What algorithm does OpenVector use?</h3>
+<p>It reduces the image to a palette, segments pixels into color regions, smooths the region borders and fits cubic Bezier curves to them. Each stage has its own controls in Advanced mode.</p>
+<h3>Why does my trace have too many shapes?</h3>
+<p>Usually the palette has too many colors or small specks survive segmentation. Lower the color count or raise Minimum pixels per region.</p>
+<h3>Does tracing run on a server?</h3>
+<p>No. Every stage runs on your device, in a WebAssembly worker in the browser or natively in the desktop app and CLI.</p>
+<footer>
+<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
+<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
+<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
+</footer>
+</main>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</html>

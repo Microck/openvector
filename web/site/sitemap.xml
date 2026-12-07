@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://openvector.app/</loc><lastmod>2026-11-30</lastmod></url>
-  <url><loc>https://openvector.app/png-to-svg/</loc><lastmod>2026-11-30</lastmod></url>
-  <url><loc>https://openvector.app/jpg-to-svg/</loc><lastmod>2026-11-30</lastmod></url>
-  <url><loc>https://openvector.app/privacy/</loc><lastmod>2026-11-26</lastmod></url>
+  <url><loc>https://openvector.app/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/guides/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/image-to-vector/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/how-tracing-works/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/logo-to-vector/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/image-to-dxf/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/svg-for-cutting-machines/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/vector-formats/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/png-to-svg/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/jpg-to-svg/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/command-line/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/about/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/privacy/</loc><lastmod>2026-12-07</lastmod></url>
+  <url><loc>https://openvector.app/terms/</loc><lastmod>2026-12-07</lastmod></url>
 </urlset>

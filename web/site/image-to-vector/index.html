@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convert an image to vector free: a complete guide · OpenVector</title>
+<meta name="description" content="How to turn a PNG, JPEG or other raster image into an editable vector, which images work, which settings to pick and which format to export. Free, in your browser.">
+<link rel="canonical" href="https://openvector.app/image-to-vector/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/image-to-vector/">
+<meta property="og:title" content="Convert an image to vector free: a complete guide">
+<meta property="og:description" content="How to turn a PNG, JPEG or other raster image into an editable vector, which images work, which settings to pick and which format to export. Free, in your browser.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/image-to-vector/",
+      "url": "https://openvector.app/image-to-vector/",
+      "name": "Convert an image to vector free: a complete guide",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-07"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Convert an image to vector",
+          "item": "https://openvector.app/image-to-vector/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is it free to convert an image to vector with OpenVector?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is my image uploaded?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The tracing engine runs in your browser as WebAssembly. The image stays in the tab's memory and disappears when you close it."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I vectorize a photo?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "You can, but photos trace into hundreds or thousands of small shapes and the file grows larger than the original. Tracing suits logos, icons, line art and flat illustrations."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which image formats can I open?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PNG, JPEG, GIF, BMP and TIFF."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which vector formats can I export?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "SVG, PDF, EPS, AI, DXF and EMF. You can also render the traced result back to PNG, JPEG, BMP or TIFF at a larger size."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
+<main>
+<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
+<h1>Convert an image to vector</h1>
+<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<p>A raster image such as a PNG or JPEG is a grid of colored pixels. A vector image describes the same picture as shapes with curved outlines. Converting an image to vector, also called vectorizing or tracing, means finding those shapes in the pixels and writing them down as paths. The result can be scaled to any size without blur, recolored shape by shape and cut or engraved by machines that follow outlines.</p>
+<p>This guide explains what that conversion can and cannot do, and walks through it with OpenVector, a free and open-source converter that runs in your browser and never uploads the image.</p>
+<p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2>What vectorizing gives you</h2>
+<ul>
+<li><b>Sharp output at any size.</b> A 120 pixel logo can be printed on a banner, because the curves are recalculated for every size.</li>
+<li><b>Editable shapes.</b> Each color region becomes its own path, so you can change one color or delete one element in Figma, Illustrator or Inkscape.</li>
+<li><b>Machine-readable outlines.</b> Laser cutters, vinyl cutters, plotters and embroidery software work from outlines, not pixels.</li>
+<li><b>Small files for simple art.</b> The five-color sample logo below traces to a 1.3 KB SVG.</li>
+</ul>
+
+<h2>Which images convert well</h2>
+<p>Tracing follows edges between areas of color. It works best when the image has a limited number of flat colors and clean edges.</p>
+<table>
+<tr><th>Image</th><th>Result</th></tr>
+<tr><td>Logos, icons, badges, flat illustrations</td><td>Excellent. Few colors and clear edges trace into a handful of clean shapes.</td></tr>
+<tr><td>Scanned line art, signatures, stamps</td><td>Very good, especially with the two-color mode.</td></tr>
+<tr><td>Cartoons and artwork with soft, blended edges</td><td>Good. Choose the blended artwork type and a higher color count.</td></tr>
+<tr><td>Screenshots, small or heavily compressed JPEGs</td><td>Usable. Compression noise adds stray regions; lower quality settings and edits clean them up.</td></tr>
+<tr><td>Photographs</td><td>Poor. A photo traces into hundreds or thousands of small shapes and the vector file ends up larger than the original. Keep photos as raster images.</td></tr>
+</table>
+<p>Resolution matters less than people expect. A clean 300 to 1000 pixel image usually traces better than a large but blurry one, because the tracer follows edges, and blur makes edges vague. OpenVector suggests a smaller working size for images above 1.6 megapixels, which speeds up processing without hurting typical logos.</p>
+
+<h2>Step by step</h2>
+<ol>
+<li><b>Open the image.</b> Go to the <a href="/editor/">editor</a> and drop a PNG, JPEG, GIF, BMP or TIFF file onto it. The file stays in the browser tab.</li>
+<li><b>Choose a mode.</b> Fully automatic picks every setting for you. Basic asks three questions. Advanced exposes each processing stage. Start with Fully automatic or Basic.</li>
+<li><b>Answer the Basic questions.</b> Image type is Photograph, Artwork with blended edges, or Artwork without blending. Input quality is High, Medium or Low. Color mode is Two colors, Fixed palette or Flexible palette. If the image has transparency, a Transparency step asks whether to keep it, fill it with white or fill it with a color you pick.</li>
+<li><b>Review the result.</b> Switch the viewer between Bitmap, Segmentation and Vector, and turn on Paths to see every curve point. Hold B to compare with the original and V to see the vector.</li>
+<li><b>Fix what is wrong.</b> Review offers Edit result for repainting regions, Remove background for hiding shapes, and Hand-pick settings for the advanced controls.</li>
+<li><b>Export.</b> Pick SVG, PDF, EPS, AI, DXF or EMF and a shape layout, then save. You can also render the vector back to PNG, JPEG, BMP or TIFF at a larger scale.</li>
+</ol>
+
+<h2>A worked example</h2>
+<p>The sample below is a 120 by 120 pixel PNG with five colors. Fully automatic mode classified it as artwork, found the five colors and produced five paths.</p>
+<figure><img src="/sample.png" width="240" height="240" alt="The 120 pixel sample logo as a PNG" style="image-rendering:pixelated"><figcaption>The source PNG, enlarged so the pixels show.</figcaption></figure>
+<figure><img src="/sample.svg" width="240" height="240" alt="The same logo traced to SVG"><figcaption>The traced SVG at the same size. Every edge is a curve, so it stays sharp when enlarged.</figcaption></figure>
+<p>The stacked SVG is 1,270 bytes. Its first path is the full background square, and each later path is drawn on top of the previous ones. The same trace exported with cutout shapes is 2,653 bytes, because the shapes underneath get holes where the upper shapes sit. <a href="/how-tracing-works/">How image tracing works</a> follows this example through each stage.</p>
+
+<h2>Picking an output format</h2>
+<table>
+<tr><th>You want to</th><th>Export</th></tr>
+<tr><td>Use it on a website or in Figma</td><td>SVG</td></tr>
+<tr><td>Send it to a printer</td><td>PDF or EPS</td></tr>
+<tr><td>Open it in Adobe Illustrator</td><td>AI, SVG or PDF</td></tr>
+<tr><td>Cut or engrave it</td><td>SVG with cutouts, or DXF</td></tr>
+<tr><td>Paste it into Word or PowerPoint on Windows</td><td>EMF</td></tr>
+</table>
+<p>See <a href="/vector-formats/">vector file formats compared</a> for the differences in detail.</p>
+
+<h2>Common problems</h2>
+<h3>Too many small shapes</h3>
+<p>Lower the color count, choose Low input quality, or raise Minimum pixels per region in the advanced segmentation step. Each of these merges small specks into their neighbors.</p>
+<h3>Colors are slightly off</h3>
+<p>Choose a Fixed palette and edit the swatches. Each swatch takes exact red, green, blue and alpha values from 0 to 255, and the color dialog can pick a color straight from the source image.</p>
+<h3>Rounded corners that should be sharp</h3>
+<p>In the advanced smoothing step, keep Detect sharp corners on and lower Smoothness.</p>
+<h3>A white box behind the artwork</h3>
+<p>Use Remove background and click the background region with Erase. Hidden regions are left out of every export.</p>
+
+<h2>Questions</h2>
+<h3>Is it free to convert an image to vector with OpenVector?</h3>
+<p>Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit.</p>
+<h3>Is my image uploaded?</h3>
+<p>No. The tracing engine runs in your browser as WebAssembly. The image stays in the tab&#x27;s memory and disappears when you close it.</p>
+<h3>Can I vectorize a photo?</h3>
+<p>You can, but photos trace into hundreds or thousands of small shapes and the file grows larger than the original. Tracing suits logos, icons, line art and flat illustrations.</p>
+<h3>Which image formats can I open?</h3>
+<p>PNG, JPEG, GIF, BMP and TIFF.</p>
+<h3>Which vector formats can I export?</h3>
+<p>SVG, PDF, EPS, AI, DXF and EMF. You can also render the traced result back to PNG, JPEG, BMP or TIFF at a larger size.</p>
+<footer>
+<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
+<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
+<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
+</footer>
+</main>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</html>
