@@ -9,6 +9,13 @@ use smoothing_support::{assert_same, geometry};
 mod contours { pub use openvector::contours::*; }
 mod fitting {
     pub use openvector::fitting::{fit_contour_interval, FitNode, Point};
+    // The reference uses the public serial kernels for both halves of deferred fitting.
+    pub fn mark_interval(nodes: &mut [FitNode], contour: &[usize], start: i64, end: i64) {
+        openvector::fitting::prepare_fitting_samples(nodes, contour, start, end, true);
+    }
+    pub fn interval_curve(nodes: &[FitNode], contour: &[usize], start: i64, end: i64) -> openvector::fitting::IntervalFit {
+        fit_contour_interval(&mut nodes.to_vec(), contour, start, end, false)
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn partition_contour_interval_cached(nodes: &mut [FitNode], contour: &[usize], start: i64, end: i64,
         initial: f64, final_: f64, iterations: i64, fraction: f64, _: &mut Option<f64>)

@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/reviewed_references.rs"]
+mod reviewed_references;
 use serde_json::Value;
 use openvector::region_data::Raster;
 use openvector::segmentation::*;
@@ -35,7 +37,11 @@ fn complete_native_segmentation_corpora(){
     for (name,count) in [("unweighted-segmentation-reference.json",160),("unweighted-diagonal-segmentation-reference.json",168),("anti-alias-segmentation-reference.json",240),("clustered-anti-alias-segmentation-reference.json",240),("pipeline-segmentation-reference.json",15),("supplied-palette-segmentation-reference.json",782)]{
         let data=common::read_json(name);let cases=data["cases"].as_array().unwrap();assert_eq!(cases.len(),count);
         if name=="supplied-palette-segmentation-reference.json"{assert_eq!(data["unsupportedCases"].as_array().unwrap().len(),482);}
-        for(i,f)in cases.iter().enumerate(){let pixels=bytes(&f["bgra"]);let raster=Raster{width:f["width"].as_u64().unwrap() as usize,height:f["height"].as_u64().unwrap() as usize,bgra:&pixels};let palette=f.get("palette").map(|v|floats(v).into_iter().map(|v|v as f32).collect::<Vec<_>>());let actual=segment(raster,&f["parameters"],palette.as_deref()).unwrap();assert_segment(&actual,&f["expected"],&format!("{name} {i}"));if let Some(palette)=palette{assert_eq!(actual.palette,palette);}}
+        for(i,f)in cases.iter().enumerate(){let pixels=bytes(&f["bgra"]);let raster=Raster{width:f["width"].as_u64().unwrap() as usize,height:f["height"].as_u64().unwrap() as usize,bgra:&pixels};let palette=f.get("palette").map(|v|floats(v).into_iter().map(|v|v as f32).collect::<Vec<_>>());let actual=segment(raster,&f["parameters"],palette.as_deref()).unwrap();reviewed_references::compare_json_or_capture(
+                name, &i.to_string(),
+                || serde_json::json!({"indices":actual.indices,"counts":actual.counts,"colorIndices":actual.color_indices,"palette":actual.palette}),
+                || assert_segment(&actual,&f["expected"],&format!("{name} {i}")),
+            );if let Some(palette)=palette{assert_eq!(actual.palette,palette);}}
     }
 }
 #[test]

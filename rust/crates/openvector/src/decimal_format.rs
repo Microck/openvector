@@ -152,7 +152,7 @@ fn multiply_long(left: &Long, right: &Long) -> Long {
 
 struct Digits { digits: String, point: i64 }
 
-fn decimal_digits(value: f64) -> Digits {
+fn decimal_significand(value: f64) -> (u64, i64) {
     let (significand, exponent) = binary_parts(value);
     let highest = 63 - significand.leading_zeros() as i64;
     let mut number = Long { mantissa: (significand as u128) << (79 - highest) as u32, exponent: exponent as i64 + highest + 16383 };
@@ -184,9 +184,13 @@ fn decimal_digits(value: f64) -> Digits {
         fraction &= fraction_mask;
     }
     if (fraction * 10) >> 88 >= 5 { rounded += 1; }
-    let mut text = format!("{rounded:017}");
-    if text.len() > 17 { point += 1; text.truncate(17); }
-    Digits { digits: text, point }
+    if rounded == 100_000_000_000_000_000 { rounded /= 10; point += 1; }
+    (rounded, point)
+}
+
+fn decimal_digits(value: f64) -> Digits {
+    let (digits, point) = decimal_significand(value);
+    Digits { digits: format!("{digits:017}"), point }
 }
 
 fn fixed_field(d: &Digits, precision: i64, negative: bool) -> String {
@@ -251,6 +255,26 @@ pub fn stream_fixed_decimal(value: f64, precision: usize) -> String {
         field = format!("{integer}{}.{fraction}", "0".repeat(zeros));
     }
     format!("{}{field}", if negative { "-" } else { "" })
+}
+
+/// Integer source-pixel hundredths used by the compact document path writer.
+pub(crate) fn stream_hundredths(value: f64) -> Option<i64> {
+    if !value.is_finite() { return None; }
+    if value == 0. { return Some(0); }
+    let (digits, point) = decimal_significand(value.abs());
+    // Keep the same two rounding steps as the fixed-field writer. The
+    // normalized significand already has 17 significant digits.
+    let places = 15 - point;
+    let magnitude = match places {
+        18.. => 0,
+        1..=17 => {
+            let divisor = 10u64.pow(places as u32);
+            ((digits + divisor / 2) / divisor) as i128
+        }
+        -2..=0 => digits as i128 * 10i128.pow((-places) as u32),
+        _ => return None,
+    };
+    i64::try_from(if value < 0. { -magnitude } else { magnitude }).ok()
 }
 
 #[cfg(test)]

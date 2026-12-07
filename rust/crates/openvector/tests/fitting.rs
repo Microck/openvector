@@ -1,5 +1,7 @@
 mod common;
 mod smoothing_support;
+#[path = "common/reviewed_references.rs"]
+mod reviewed_references;
 use openvector::contour_fitting::{fit_contours, FittingParameters};
 use openvector::fitting::{fit_contour_interval, partition_contour_interval, prepare_fitting_samples, FitNode};
 use serde_json::{json, Value};
@@ -15,6 +17,30 @@ fn without_random(expected: &Value) -> Value {
     assert_eq!(e["randomState"], json!(1));
     e.as_object_mut().unwrap().remove("randomState");
     e
+}
+
+#[test]
+fn fitted_diagram_dot_encloses_its_center() {
+    // Smoothed corners of the dot at pixel (73, 39) in the AVR-LibC release diagram.
+    let corners = [(73.250890, 39.269812), (73.780018, 39.269026),
+        (73.780803, 39.798153), (73.251676, 39.798939)];
+    let mut nodes = corners.map(|(x,y)| FitNode { x, y, kind: 0, cubic: -1 });
+    let fit = fit_contour_interval(&mut nodes, &[0,1,2,3], 0, 4, true);
+    let p = fit.curve;
+    let mut winding = 0;
+    let mut a = p[0];
+    for i in 1..=32 {
+        let t = f64::from(i) / 32.0;
+        let u = 1.0 - t;
+        let b: [f64; 2] = std::array::from_fn(|k| u.powi(3)*p[0][k] + 3.0*u*u*t*p[1][k]
+            + 3.0*u*t*t*p[2][k] + t.powi(3)*p[3][k]);
+        if (a[1] > 39.5) != (b[1] > 39.5) &&
+            a[0] + (39.5-a[1])*(b[0]-a[0])/(b[1]-a[1]) > 73.5 {
+            winding += if b[1] > a[1] { 1 } else { -1 };
+        }
+        a = b;
+    }
+    assert_eq!(winding, 1);
 }
 
 #[test]
@@ -99,7 +125,11 @@ fn complete_fitting_matches_all_2712_full_corpus_geometries() {
     assert_eq!(cases.len(), 2712);
     let mut profiles = std::collections::BTreeSet::new();
     for (index, fx) in cases.iter().enumerate() {
-        assert_same(&fit_fixture(fx), &fx["expected"], &format!("complete original fitting {index}"));
+        let actual = fit_fixture(fx);
+        reviewed_references::compare_json_or_capture(
+            "fitting-full-reference.json", &index.to_string(), || &actual,
+            || assert_same(&actual, &fx["expected"], &format!("complete original fitting {index}")),
+        );
         assert_eq!(fx["randomStateBefore"], fx["randomStateAfter"]);
         if let Some(p) = fx.get("fullProfile") { profiles.insert(i(p)); }
     }

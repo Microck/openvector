@@ -47,32 +47,38 @@ pub fn rebuild_connected_regions(width: usize, bgra: &[u8], previous: &[i32], pr
     -> (Vec<i32>, Vec<RegionStatistic>) {
     let total = previous.len();
     let mut indices = vec![-1i32; total];
-    let mut queue = vec![0usize; total];
-    let mut region_count = 0i32;
-    let mut color_indices = Vec::new();
+    let mut spans = Vec::new();
+    let mut statistics = Vec::new();
     for seed in 0..total {
         if indices[seed] >= 0 { continue; }
-        let (mut head, mut tail) = (0usize, 1usize);
-        queue[0] = seed;
-        indices[seed] = region_count;
-        color_indices.push(previous_statistics.map_or(-1, |s| s[previous[seed] as usize].color_index));
         let label = previous[seed];
-        while head < tail {
-            let pixel = queue[head];
-            head += 1;
-            let column = pixel % width;
-            let mut visit = |p: usize| {
-                if indices[p] < 0 && previous[p] == label { indices[p] = region_count; queue[tail] = p; tail += 1; }
-            };
-            if column > 0 { visit(pixel - 1); }
-            if column + 1 < width { visit(pixel + 1); }
-            if pixel >= width { visit(pixel - width); }
-            if pixel + width < total { visit(pixel + width); }
+        let id = statistics.len() as i32;
+        statistics.push(RegionStatistic { count: 0, sums: [0.; 4],
+            color_index: previous_statistics.map_or(-1, |s| s[label as usize].color_index) });
+        // Claim each horizontal run once. Only its overlapping columns in
+        // the rows above and below can continue this four-connected region.
+        let claim = |pixel, row: usize, indices: &mut [i32]| {
+            let (mut left, mut right) = (pixel, pixel + 1);
+            while left > row && previous[left - 1] == label { left -= 1; }
+            while right < (row + width).min(total) && previous[right] == label { right += 1; }
+            indices[left..right].fill(id);
+            (left, right, row)
+        };
+        spans.push(claim(seed, seed / width * width, &mut indices));
+        while let Some((left, right, row)) = spans.pop() {
+            for next_row in [row.checked_sub(width), (row + width < total).then_some(row + width)].into_iter().flatten() {
+                let mut pixel = next_row + (left - row);
+                let end = (next_row + (right - row)).min(total);
+                while pixel < end {
+                    if indices[pixel] < 0 && previous[pixel] == label {
+                        let span = claim(pixel, next_row, &mut indices);
+                        pixel = span.1;
+                        spans.push(span);
+                    } else { pixel += 1; }
+                }
+            }
         }
-        region_count += 1;
     }
-    let mut statistics: Vec<RegionStatistic> = color_indices.into_iter()
-        .map(|color_index| RegionStatistic { count: 0, sums: [0.0; 4], color_index }).collect();
     // Statistics must follow row-major order, independent of flood traversal.
     // Summing during the traversal would change float32 cancellation and ties.
     for (pixel, index) in indices.iter().enumerate() {

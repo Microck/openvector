@@ -62,9 +62,9 @@ struct Background {
     // 1u is Oklab color
     uint color_space;
     Hsla solid;
-    float gradient_angle_or_pattern_height;
+    float gradient_parameter;
     LinearColorStop colors[2];
-    uint pad;
+    float gradient_auxiliary;
 };
 
 struct GradientColor {
@@ -318,10 +318,14 @@ GradientColor prepare_gradient_color(uint tag, uint color_space, Hsla solid, Lin
     GradientColor output;
     if (tag == 0 || tag == 2 || tag == 3) {
         output.solid = hsla_to_rgba(solid);
-    } else if (tag == 1) {
+    } else if (tag == 1 || tag == 4 || tag == 5) {
         output.color0 = hsla_to_rgba(colors[0].color);
         output.color1 = hsla_to_rgba(colors[1].color);
 
+        if (tag == 5) {
+            output.solid = hsla_to_rgba(solid);
+            if (color_space == 1) output.solid = srgb_to_oklab(output.solid);
+        }
         // Prepare color space in vertex for avoid conversion
         // in fragment shader for performance reasons
         if (color_space == 1) {
@@ -350,37 +354,48 @@ float4 gradient_color(Background background,
         case 0:
             color = solid_color;
             break;
-        case 1: {
-            // -90 degrees to match the CSS gradient angle.
-            float gradient_angle = background.gradient_angle_or_pattern_height;
-            float radians = (fmod(gradient_angle, 360.0) - 90.0) * (M_PI_F / 180.0);
-            float2 direction = float2(cos(radians), sin(radians));
-
-            // Expand the short side to be the same as the long side
-            if (bounds.size.x > bounds.size.y) {
-                direction.y *= bounds.size.y / bounds.size.x;
+        case 1:
+        case 4: case 5: {
+            float t;
+            if (background.tag == 4) {
+                float2 center = bounds.origin + bounds.size * float2(background.gradient_parameter, background.gradient_auxiliary);
+                t = distance(position, center) / bounds.size.x;
             } else {
-                direction.x *=  bounds.size.x / bounds.size.y;
-            }
+                // -90 degrees to match the CSS gradient angle.
+                float gradient_angle = background.gradient_parameter;
+                float radians = (fmod(gradient_angle, 360.0) - 90.0) * (M_PI_F / 180.0);
+                float2 direction = float2(cos(radians), sin(radians));
 
-            // Get the t value for the linear gradient with the color stop percentages.
-            float2 half_size = bounds.size * 0.5;
-            float2 center = bounds.origin + half_size;
-            float2 center_to_point = position - center;
-            float t = dot(center_to_point, direction) / length(direction);
-            // Check the direct to determine the use x or y
-            if (abs(direction.x) > abs(direction.y)) {
-                t = (t + half_size.x) / bounds.size.x;
-            } else {
-                t = (t + half_size.y) / bounds.size.y;
-            }
+                // Expand the short side to be the same as the long side
+                if (bounds.size.x > bounds.size.y) {
+                    direction.y *= bounds.size.y / bounds.size.x;
+                } else {
+                    direction.x *=  bounds.size.x / bounds.size.y;
+                }
 
+                // Get the t value for the linear gradient with the color stop percentages.
+                float2 half_size = bounds.size * 0.5;
+                float2 center = bounds.origin + half_size;
+                float2 center_to_point = position - center;
+                t = dot(center_to_point, direction) / length(direction);
+                // Check the direct to determine the use x or y
+                if (abs(direction.x) > abs(direction.y)) {
+                    t = (t + half_size.x) / bounds.size.x;
+                } else {
+                    t = (t + half_size.y) / bounds.size.y;
+                }
+            }
             // Adjust t based on the stop percentages
             t = (t - background.colors[0].percentage)
                 / (background.colors[1].percentage
                 - background.colors[0].percentage);
             t = clamp(t, 0.0, 1.0);
 
+            if (background.tag == 5) {
+                float middle = background.gradient_auxiliary;
+                if (t < middle) { color1 = solid_color; t /= middle; }
+                else { color0 = solid_color; t = (t - middle) / (1.0 - middle); }
+            }
             switch (background.color_space) {
                 case 0:
                     color = lerp(color0, color1, t);
@@ -408,9 +423,9 @@ float4 gradient_color(Background background,
             break;
         }
         case 2: {
-            float gradient_angle_or_pattern_height = background.gradient_angle_or_pattern_height;
-            float pattern_width = (gradient_angle_or_pattern_height / 65535.0f) / 255.0f;
-            float pattern_interval = fmod(gradient_angle_or_pattern_height, 65535.0f) / 255.0f;
+            float gradient_parameter = background.gradient_parameter;
+            float pattern_width = (gradient_parameter / 65535.0f) / 255.0f;
+            float pattern_interval = fmod(gradient_parameter, 65535.0f) / 255.0f;
             float pattern_height = pattern_width + pattern_interval;
             float stripe_angle = M_PI_F / 4.0;
             float pattern_period = pattern_height * sin(stripe_angle);
@@ -425,7 +440,7 @@ float4 gradient_color(Background background,
         }
         case 3: {
             // checkerboard
-            float size = background.gradient_angle_or_pattern_height;
+            float size = background.gradient_parameter;
             float2 relative_position = position - bounds.origin;
 
             float x_index = floor(relative_position.x / size);

@@ -11,7 +11,7 @@ Automatically convert a PNG, BMP, JPEG, GIF or TIFF image to vector paths.
       --shrink-source   Reduce sources above 1.6 megapixels before processing.
                         Full-size input is the default; source files are unchanged.
       --flatten         Acknowledge the non-PNG transparency warning.
-      --layout <mode>   stacked, cutouts or grouped-cutouts (default).
+      --layout <mode>   stacked (default), cutouts or grouped-cutouts.
       --thin-stroke     Add native thin strokes to vector output.
       --compact         Compact EPS output.
       --dxf-mode <mode> splines, sparse-lines or dense-lines (default).

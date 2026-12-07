@@ -1,5 +1,7 @@
 //! Directed subpixel blend-energy optimization and shadow refinement.
-use std::collections::{BTreeSet,HashSet};
+use std::collections::HashSet;
+#[cfg(test)]
+use std::collections::BTreeSet;
 use serde_json::Value;
 use crate::blend_solver::{EIGHT_DIRECTIONS,TWENTY_FOUR_DIRECTIONS,MAX_FIT_COLORS, collect_blend_indices_into,write_blend_sample,fit_prepared_blend_into,dot_float,BlendFit};
 use crate::region_data::{Raster,rebuild_connected_regions,repair_diagonal_map,palette_from_byte_colors};
@@ -82,7 +84,40 @@ fn build(r:Raster<'_>,labels:&[i32],neighborhood:Neighborhood,settings:[f32;3],c
 }
 pub fn build_subpixel_statistics(width:i64,height:i64,bgra:&[u8],labels:&[i64],parameters:&Value,neighborhood:Neighborhood)->Result<SubpixelState,String>{let settings=controls(parameters)?;let (r,labels)=crate::region_data::read_region_input(width,height,bgra,labels).map_err(|e|e.0)?;build(r,&labels,neighborhood,settings,None,&mut None,None)}
 #[derive(Debug,Clone)]
-pub struct SubpixelModel{width:usize,height:usize,bgra:Vec<u8>,neighborhood:Neighborhood,settings:[f32;3],state:SubpixelState}
+pub struct SubpixelModel{width:usize,height:usize,bgra:Vec<u8>,neighborhood:Neighborhood,settings:[f32;3],state:SubpixelState,members:Option<RegionMembers>}
+
+// Merges change the label of every source pixel, not of every image pixel.
+// Each pixel is one link; the last source link joins the target list.
+#[derive(Debug, Clone)]
+struct RegionMembers {
+    heads: Vec<usize>,
+    next: Vec<usize>,
+}
+impl RegionMembers {
+    fn new(state: &SubpixelState) -> Self {
+        let mut heads = vec![usize::MAX; state.regions.len()];
+        let next = state
+            .indices
+            .iter()
+            .enumerate()
+            .map(|(pixel, &region)| std::mem::replace(&mut heads[region as usize], pixel))
+            .collect();
+        Self { heads, next }
+    }
+    fn relabel(&mut self, labels: &mut [i32], source: usize, target: usize) {
+        let first = std::mem::replace(&mut self.heads[source], usize::MAX);
+        let mut pixel = first;
+        while pixel != usize::MAX {
+            labels[pixel] = target as i32;
+            let next = self.next[pixel];
+            if next == usize::MAX {
+                self.next[pixel] = std::mem::replace(&mut self.heads[target], first);
+            }
+            pixel = next;
+        }
+    }
+}
+
 impl SubpixelModel{
     pub fn new(width:i64,height:i64,bgra:&[u8],labels:&[i64],parameters:&Value,neighborhood:Neighborhood)->Result<Self,String>{let (r,labels)=crate::region_data::read_region_input(width,height,bgra,labels).map_err(|e|e.0)?;Self::create(r,&labels,parameters,neighborhood,&mut None,None)}
     fn create(r:Raster<'_>,labels:&[i32],parameters:&Value,neighborhood:Neighborhood,sink:&mut Option<&mut ProgressSink<'_>>,step:Option<i32>)->Result<Self,String>{
@@ -90,23 +125,23 @@ impl SubpixelModel{
         crate::region_data::read_raster_input(r.width as i64,r.height as i64,r.bgra).map_err(|e|e.0)?;
         if labels.len()!=r.width*r.height{return Err("Optimizer needs one region label per pixel.".into());}
         if labels.iter().any(|&v|v<0){return Err("Optimizer labels must be nonnegative int32 values.".into());}
-        Ok(Self{width:r.width,height:r.height,bgra:r.bgra.to_vec(),neighborhood,settings,state:build(r,labels,neighborhood,settings,None,sink,step)?})
+        Ok(Self{width:r.width,height:r.height,bgra:r.bgra.to_vec(),neighborhood,settings,state:build(r,labels,neighborhood,settings,None,sink,step)?,members:None})
     }
     fn raster(&self)->Raster<'_>{Raster{width:self.width,height:self.height,bgra:&self.bgra}}
     pub fn snapshot(&mut self)->SubpixelState{refresh_errors(&mut self.state);self.state.clone()}
     fn into_snapshot(mut self)->SubpixelState{refresh_errors(&mut self.state);self.state}
     pub fn region_count(&self)->usize{self.state.regions.len()}
     pub fn rebuild(&mut self,neighborhood:Neighborhood)->Result<(),String>{self.rebuild_with_progress(neighborhood,&mut None,None)}
-    fn rebuild_with_progress(&mut self,neighborhood:Neighborhood,sink:&mut Option<&mut ProgressSink<'_>>,step:Option<i32>)->Result<(),String>{self.neighborhood=neighborhood;let cached=std::mem::take(&mut self.state.costs);self.state=build(self.raster(),&self.state.indices,neighborhood,self.settings,Some(cached),sink,step)?;Ok(())}
-    pub fn repair_diagonal_contacts(&mut self){repair_diagonal_map(self.width,self.height,&self.bgra,&mut self.state.indices);}
+    fn rebuild_with_progress(&mut self,neighborhood:Neighborhood,sink:&mut Option<&mut ProgressSink<'_>>,step:Option<i32>)->Result<(),String>{self.members=None;self.neighborhood=neighborhood;let cached=std::mem::take(&mut self.state.costs);self.state=build(self.raster(),&self.state.indices,neighborhood,self.settings,Some(cached),sink,step)?;Ok(())}
+    pub fn repair_diagonal_contacts(&mut self){self.members=None;repair_diagonal_map(self.width,self.height,&self.bgra,&mut self.state.indices);}
     pub fn project_palette(&mut self,palette:&[f64],minimum_interior_pixels:i64)->Result<(),String>{
         if !(0..=i32::MAX as i64).contains(&minimum_interior_pixels){return Err("Palette projection needs a nonnegative int32 minimumInteriorPixels.".into());}
         let colors=crate::pixel_input::read_palette_colors(palette).map_err(|e|e.0)?;self.project_colors(&colors,minimum_interior_pixels as u32);Ok(())
     }
     fn project_colors(&mut self,palette:&[f32],minimum:u32){for stat in &mut self.state.regions{if stat.color_index>=0||stat.interior_count<minimum||stat.count==0{continue;}let mut best=0;let mut best_cost=f64::INFINITY;for color in 0..palette.len()/4{let mut cost=0.0;for c in 0..4{let difference=(stat.color[c]-palette[color*4+c]) as f64;cost+=difference*difference;}if cost<best_cost{best=color;best_cost=cost;}}stat.color.copy_from_slice(&palette[best*4..best*4+4]);stat.color_index=best as i32;}}
     fn pair(&self,source:usize,target:usize)->Result<(),String>{if source>=self.state.regions.len()||target>=self.state.regions.len()||self.state.regions[source].count==0||self.state.regions[target].count==0{Err("Merge source and target must be active region identifiers in the model.".into())}else{Ok(())}}
-    pub fn merge_cost(&mut self,source:usize,target:usize,lambda:f64)->Result<f64,String>{self.pair(source,target)?;let lambda=nonnegative(lambda,"Merge lambda")?;self.cost(source,target,lambda)}
-    fn cost(&mut self,source:usize,target:usize,lambda:f32)->Result<f64,String>{let color=self.state.regions[target].color;let stat=&mut self.state.regions[source];let lower=interior_error(stat,&color)-refresh_region(stat,&self.state.costs);if lower>lambda as f64{return Ok(lower);}let mut boundary=0.0;let mut fitted=BlendFit::default();for &pixel in &self.state.regions[source].boundary{boundary+=pixel_cost(self.raster(),&self.state,self.neighborhood.directions(),self.settings,pixel,source as i32,target as i32,&mut fitted)? as f32 as f64;}Ok(lower+boundary)}
+    pub fn merge_cost(&mut self,source:usize,target:usize,lambda:f64)->Result<f64,String>{self.pair(source,target)?;let lambda=nonnegative(lambda,"Merge lambda")?;let current=refresh_region(&mut self.state.regions[source],&self.state.costs);self.cost(source,target,lambda,current)}
+    fn cost(&self,source:usize,target:usize,lambda:f32,current:f64)->Result<f64,String>{let color=self.state.regions[target].color;let lower=interior_error(&self.state.regions[source],&color)-current;if lower>lambda as f64{return Ok(lower);}let mut boundary=0.0;let mut fitted=BlendFit::default();for &pixel in &self.state.regions[source].boundary{boundary+=pixel_cost(self.raster(),&self.state,self.neighborhood.directions(),self.settings,pixel,source as i32,target as i32,&mut fitted)? as f32 as f64;}Ok(lower+boundary)}
     pub fn boundary_cost(&self,source:usize,target:usize,budget:f64)->Result<f64,String>{self.pair(source,target)?;if !budget.is_finite()||budget<0.0{return Err("Boundary budget must be a finite nonnegative number.".into());}self.bounded_cost(source,target,budget)}
     fn bounded_cost(&self,source:usize,target:usize,budget:f64)->Result<f64,String>{let mut error=0.0;let mut fitted=BlendFit::default();for &pixel in &self.state.regions[source].boundary{error+=pixel_cost(self.raster(),&self.state,self.neighborhood.directions(),self.settings,pixel,source as i32,target as i32,&mut fitted)?;if error>budget{break;}}Ok(error)}
     pub fn select_colors(&mut self,margin:f64)->Result<(),String>{self.select_with_progress(margin,&mut None,None)}
@@ -121,29 +156,52 @@ impl SubpixelModel{
     }
     pub fn merge(&mut self,source:usize,target:usize)->Result<(),String>{self.pair(source,target)?;if source==target{return Err("An applied merge needs distinct source and target regions.".into());}self.apply_merge(source,target)}
     fn apply_merge(&mut self,source:usize,target:usize)->Result<(),String>{
-        for label in &mut self.state.indices{if *label==source as i32{*label=target as i32;}}
+        self.members.get_or_insert_with(||RegionMembers::new(&self.state)).relabel(&mut self.state.indices,source,target);
         let source_boundary=std::mem::take(&mut self.state.regions[source].boundary);
         let (from,into)=if source<target{let(left,right)=self.state.regions.split_at_mut(target);(&mut left[source],&mut right[0])}else{let(left,right)=self.state.regions.split_at_mut(source);(&mut right[0],&mut left[target])};
         into.count+=from.count;into.interior_count+=from.interior_count;
         for c in 0..4{into.sums[c]+=from.sums[c];into.squares[c]+=from.squares[c];into.interior_sums[c]+=from.interior_sums[c];into.interior_squares[c]+=from.interior_squares[c];}
         from.count=0;from.sums=[0.0;4];from.interior_count=0;from.interior_sums=[0.0;4];from.interior_squares=[0.0;4];
         let mut fitted=BlendFit::default();for &pixel in &source_boundary{self.state.costs[pixel]=pixel_cost(self.raster(),&self.state,self.neighborhood.directions(),self.settings,pixel,-1,-1,&mut fitted)? as f32;}
-        let mut boundary:BTreeSet<usize>=self.state.regions[target].boundary.iter().copied().collect();
-        for &pixel in &source_boundary{if boundary.insert(pixel){continue;}if self.state.indices[pixel]!=target as i32{continue;}let (x,y)=((pixel%self.width) as i64,(pixel/self.width) as i64);let mut interior=true;
-            for &(dx,dy) in self.neighborhood.directions(){let (column,row)=(x+dx,y+dy);if column>=0&&row>=0&&column<self.width as i64&&row<self.height as i64&&self.state.indices[row as usize*self.width+column as usize]!=target as i32{interior=false;break;}}
-            if !interior{continue;}let into=&mut self.state.regions[target];into.interior_count+=1;for c in 0..4{let value=self.bgra[pixel*4+c] as f32*(1.0f32/255.0);into.interior_sums[c]+=value;into.interior_squares[c]+=value*value;}boundary.remove(&pixel);
+        // Both boundary lists are sorted. Only their intersection can become
+        // interior; accumulate those pixels in the original source order.
+        let into = &mut self.state.regions[target];
+        let old = &into.boundary;
+        let mut boundary = Vec::with_capacity(old.len()+source_boundary.len());
+        let mut cursor = 0;
+        for pixel in source_boundary {
+            let advance = old[cursor..].partition_point(|&p| p < pixel);
+            boundary.extend_from_slice(&old[cursor..cursor+advance]);
+            cursor += advance;
+            if old.get(cursor) == Some(&pixel) {
+                cursor += 1;
+                let (x,y) = ((pixel%self.width) as i64,(pixel/self.width) as i64);
+                if self.state.indices[pixel]==target as i32 && self.neighborhood.directions().iter().all(|&(dx,dy)| {
+                    let (column,row)=(x+dx,y+dy);
+                    column<0 || row<0 || column>=self.width as i64 || row>=self.height as i64 ||
+                        self.state.indices[row as usize*self.width+column as usize]==target as i32
+                }) {
+                    into.interior_count+=1;
+                    for c in 0..4 { let value=self.bgra[pixel*4+c] as f32*(1.0f32/255.0);into.interior_sums[c]+=value;into.interior_squares[c]+=value*value; }
+                    continue;
+                }
+            }
+            boundary.push(pixel);
         }
-        self.state.regions[target].boundary=boundary.into_iter().collect();self.state.regions[source].boundary.clear();Ok(())
+        boundary.extend_from_slice(&old[cursor..]);
+        into.boundary=boundary;
+        Ok(())
     }
     pub fn iterate(&mut self,lambda:f64,maximum_source_pixels:i64,maximum_target_pixels:i64,source_interior:bool)->Result<usize,String>{
         let threshold=nonnegative(lambda,"Pass lambda")?;if !(0..=i32::MAX as i64).contains(&maximum_source_pixels)||!(0..=i32::MAX as i64).contains(&maximum_target_pixels){return Err("Pass source and target size limits must be nonnegative int32 values.".into());}
         let mut examined=HashSet::new();let mut merges=0;
-        for source in 0..self.state.regions.len(){let stat=&self.state.regions[source];let count=if source_interior{stat.interior_count}else{stat.count};if stat.count==0||count>maximum_source_pixels as u32{continue;}let mut best_target=None;let mut best_cost=threshold as f64;
-            for i in 0..self.state.regions[source].boundary.len(){let pixel=self.state.regions[source].boundary[i];let target=self.state.indices[pixel] as usize;let pair=((source as u32)<<16)|(target as u32);if target==source||examined.contains(&pair)||self.state.regions[target].count>maximum_target_pixels as u32{continue;}let cost=self.cost(source,target,threshold)?;if cost<best_cost{best_cost=cost;best_target=Some(target);}examined.insert(pair);}
+        for source in 0..self.state.regions.len(){let stat=&self.state.regions[source];let count=if source_interior{stat.interior_count}else{stat.count};if stat.count==0||count>maximum_source_pixels as u32{continue;}let mut best_target=None;let mut best_cost=threshold as f64;let mut current=None;
+            for i in 0..self.state.regions[source].boundary.len(){let pixel=self.state.regions[source].boundary[i];let target=self.state.indices[pixel] as usize;let pair=((source as u32)<<16)|(target as u32);if target==source||examined.contains(&pair)||self.state.regions[target].count>maximum_target_pixels as u32{continue;}let source_error=*current.get_or_insert_with(||refresh_region(&mut self.state.regions[source],&self.state.costs));let cost=self.cost(source,target,threshold,source_error)?;if cost<best_cost{best_cost=cost;best_target=Some(target);}examined.insert(pair);}
             if let Some(target)=best_target{self.apply_merge(source,target)?;merges+=1;}
         }Ok(merges)
     }
     fn run_shadow_stage(&mut self,source:Raster<'_>,parameters:&Value,palette:Option<&[f32]>,sink:&mut Option<&mut ProgressSink<'_>>)->Result<(),String>{
+        self.members=None;
         let transferred=if parameters["clusterColors"].as_bool()==Some(true)||palette.is_some(){let (colors,indices)=transfer_subpixel_palette(&self.state,palette);self.state.indices=rebuild_connected_regions(self.width,&self.bgra,&indices,None).0;Some(colors)}else{None};
         self.neighborhood=Neighborhood::Eight;let cached=std::mem::take(&mut self.state.costs);
         {let mut forwarding=|phase,substep,count,update:ProgressUpdate<'_>|publish(sink,phase,substep,count,ProgressUpdate{indices:update.indices,counts:update.counts,color_indices:update.color_indices,palette:transferred.as_deref().or(update.palette),minimum_pixels:update.minimum_pixels});
@@ -195,14 +253,15 @@ fn refine_shadow_state_with_progress(r:Raster<'_>,prepared:&SubpixelState,featur
     let settings=controls(parameters)?;let mut measured=features.to_vec();let mut accepted=vec![0;flags.len()];let shadow:Vec<usize>=flags.iter().enumerate().filter(|(_,f)|**f&1!=0).map(|(i,_)|i).collect();
     if shadow.is_empty(){return Ok(ShadowRefinement{state:prepared.clone(),features:measured,accepted,assignments:Vec::new(),before:None,after:None});}
     let before=build(r,&prepared.indices,Neighborhood::TwentyFour,settings,Some(prepared.costs.clone()),sink,Some(32))?;emit(sink,35,0,&before.indices)?;
-    let mut old_energies=Vec::new();let mut pixels_by_shadow=Vec::new();let mut outside_by_shadow=Vec::new();
-    for (ordinal,&region) in shadow.iter().enumerate(){let stat=&before.regions[region];pixels_by_shadow.push(before.indices.iter().enumerate().filter(|(_,v)|**v==region as i32).map(|(i,_)|i).collect::<Vec<_>>());outside_by_shadow.push(stat.boundary.iter().copied().filter(|&p|before.indices[p]!=region as i32).collect::<Vec<_>>());let mut old=before.regions[ordinal].interior_error as f32;for &pixel in &stat.boundary{old+=before.costs[pixel];}old_energies.push(old);}
+    let mut old_energies=Vec::new();let mut outside_by_shadow=Vec::new();
+    let pixels_by_region=crate::shadow_classification::shadow_pixels_by_region(&before.indices,flags);
+    for (ordinal,&region) in shadow.iter().enumerate(){let stat=&before.regions[region];outside_by_shadow.push(stat.boundary.iter().copied().filter(|&p|before.indices[p]!=region as i32).collect::<Vec<_>>());let mut old=before.regions[ordinal].interior_error as f32;for &pixel in &stat.boundary{old+=before.costs[pixel];}old_energies.push(old);}
     emit(sink,35,1,&before.indices)?;emit(sink,35,2,&before.indices)?;
-    let (filled,assignments)=crate::shadow_classification::reassign_shadow_pixels(r.width,r.height,r.bgra,&before.indices,flags)?;emit(sink,35,3,&filled)?;emit(sink,35,4,&filled)?;
+    let (filled,assignments)=crate::shadow_classification::fill_shadow_regions(r.width,r.height,r.bgra,&before.indices,flags,&pixels_by_region)?;emit(sink,35,3,&filled)?;emit(sink,35,4,&filled)?;
     let eight=build(r,&filled,Neighborhood::Eight,settings,None,sink,Some(36))?;let after=build(r,&eight.indices,Neighborhood::TwentyFour,settings,Some(eight.costs),sink,Some(39))?;emit(sink,42,0,&after.indices)?;
-    for (ordinal,&region) in shadow.iter().enumerate(){let pixels=&pixels_by_shadow[ordinal];let outside=&outside_by_shadow[ordinal];let old=old_energies[ordinal];let mut new=0.0f32;let mut fitted=BlendFit::default();for &pixel in pixels.iter().chain(outside.iter()){new=(new as f64+pixel_cost(r,&after,Neighborhood::TwentyFour.directions(),settings,pixel,-1,-1,&mut fitted)?) as f32;}let count=(pixels.len()+outside.len()) as f32;let reciprocal=1.0f32/count;let values=&mut measured[region];let difference=new as f64-old as f64;values[33]=old as f64;values[34]=new as f64;values[35]=reciprocal as f64*old as f64;values[36]=reciprocal as f64*new as f64;values[37]=difference;values[38]=difference/count as f64;}
+    for (ordinal,&region) in shadow.iter().enumerate(){let pixels=&pixels_by_region[region];let outside=&outside_by_shadow[ordinal];let old=old_energies[ordinal];let mut new=0.0f32;let mut fitted=BlendFit::default();for &pixel in pixels.iter().chain(outside.iter()){new=(new as f64+pixel_cost(r,&after,Neighborhood::TwentyFour.directions(),settings,pixel,-1,-1,&mut fitted)?) as f32;}let count=(pixels.len()+outside.len()) as f32;let reciprocal=1.0f32/count;let values=&mut measured[region];let difference=new as f64-old as f64;values[33]=old as f64;values[34]=new as f64;values[35]=reciprocal as f64*old as f64;values[36]=reciprocal as f64*new as f64;values[37]=difference;values[38]=difference/count as f64;}
     let mut indices=filled;emit(sink,42,1,&indices)?;
-    for (ordinal,&region) in shadow.iter().enumerate(){if crate::shadow_classification::accept_shadow_features(&measured[region],control){accepted[region]=1;}else{for &pixel in &pixels_by_shadow[ordinal]{indices[pixel]=region as i32;}}}
+    for &region in &shadow{if crate::shadow_classification::accept_shadow_features(&measured[region],control){accepted[region]=1;}else{for &pixel in &pixels_by_region[region]{indices[pixel]=region as i32;}}}
     emit(sink,42,2,&indices)?;let connected=rebuild_connected_regions(r.width,r.bgra,&indices,None).0;let state=build(r,&connected,Neighborhood::Eight,settings,None,sink,Some(43))?;
     Ok(ShadowRefinement{state,features:measured,accepted,assignments,before:Some(before),after:Some(after)})
 }
@@ -300,6 +359,29 @@ mod boundary_order_equivalence {
         compare_all(13, 11, Neighborhood::Eight);
         compare_all(24, 19, Neighborhood::TwentyFour);
         compare_all(7, 31, Neighborhood::Eight);
+    }
+
+    #[test]
+    fn chained_merges_match_whole_raster_relabeling_after_rebuild() {
+        let (w,h) = (24,19);
+        let (bgra,labels) = raster_and_labels(w,h,99);
+        let parameters = serde_json::json!({
+            "SubPixelSegmentation::self_weight_eps":0.1,
+            "SubPixelSegmentation::self_weight_penalty_low":0.5,
+            "SubPixelSegmentation::self_weight_penalty_high":0.5
+        });
+        let mut model = SubpixelModel::new(w as i64,h as i64,&bgra,&labels,&parameters,Neighborhood::Eight).unwrap();
+        for _ in 0..2 {
+            let mut expected = model.snapshot().indices;
+            for source in 0..12 {
+                let target = source + 1;
+                model.merge(source,target).unwrap();
+                for label in &mut expected { if *label==source as i32 { *label=target as i32; } }
+                assert_eq!(model.state.indices,expected);
+            }
+            model.repair_diagonal_contacts();
+            model.rebuild(Neighborhood::TwentyFour).unwrap();
+        }
     }
 
     #[test]

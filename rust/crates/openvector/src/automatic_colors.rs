@@ -133,8 +133,6 @@ pub struct PaletteCandidate {
     pub score: PaletteScore,
 }
 
-pub const EMPTY_PEAKS_FAULT: &str = "Automatic color selection has no histogram peaks. The original classifier faults while reading the empty peak-weight array.";
-
 #[derive(Clone, Copy)]
 struct Ranked {
     value: f64,
@@ -142,9 +140,8 @@ struct Ranked {
 }
 
 /// Build the original 62 features from validated BGRA and original-order
-/// candidates. Empty peak arrays reproduce a native fatal as a diagnostic.
+/// candidates. An empty histogram has no peak mass.
 pub fn build_palette_features(bgra: &[u8], candidates: &[PaletteCandidate], peak_weights: &[f64]) -> Result<[f64; 62], String> {
-    if peak_weights.is_empty() { return Err(EMPTY_PEAKS_FAULT.to_string()); }
     let sentinel = Ranked { value: 1e6, id: -1 };
     let mut total_order = vec![sentinel, sentinel];
     let mut error_order = vec![sentinel, sentinel];
@@ -179,7 +176,7 @@ pub fn build_palette_features(bgra: &[u8], candidates: &[PaletteCandidate], peak
         if error_order[rank].id > 1 { features[25 + error_order[rank].id as usize - 2] = rank as f64; }
     }
     features[36] = peak_weights.len() as f64;
-    features[37] = js_min(peak_weights);
+    features[37] = if peak_weights.is_empty() { 0.0 } else { js_min(peak_weights) };
     for (index, candidate) in candidates.iter().enumerate() {
         let error = candidate.score.error as f64;
         let numerator = x86_double(error - minimum_error, &[error, minimum_error]);

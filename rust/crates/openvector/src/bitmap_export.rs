@@ -5,8 +5,9 @@
 //! substitute for that state.
 
 use crate::bitmap_codecs::{encode_bmp, encode_jpeg, encode_png, encode_tiff};
-use crate::bitmap_raster::{render_bitmap, BitmapScene};
+use crate::bitmap_raster::{render_bitmap_painted, BitmapScene};
 use crate::contour_fitting::FittedGeometry;
+use crate::region_gradient::RegionPaints;
 use std::{fmt, str::FromStr};
 
 pub const BITMAP_FORMATS: [&str; 6] = ["bmp", "jpg", "jpeg", "png", "tif", "tiff"];
@@ -76,6 +77,15 @@ impl BitmapExportOptions {
 
 /// Export a completed scene without modifying its geometry or background state.
 pub fn export_bitmap(input: &BitmapExportInput<'_>, options: &BitmapExportOptions) -> Result<Vec<u8>, BitmapExportError> {
+    export_bitmap_painted(input, None, options)
+}
+
+/// Export a completed scene with optional fitted gradient paints.
+pub fn export_bitmap_painted(
+    input: &BitmapExportInput<'_>,
+    paints: Option<&RegionPaints>,
+    options: &BitmapExportOptions,
+) -> Result<Vec<u8>, BitmapExportError> {
     let BitmapExportOptions { format, scale, flatten } = *options;
     if flatten && format == BitmapFormat::Png {
         return Err(BitmapExportError::Message("Flatten confirmation applies only to non-PNG bitmap output.".into()));
@@ -87,9 +97,9 @@ pub fn export_bitmap(input: &BitmapExportInput<'_>, options: &BitmapExportOption
     }
     let has_alpha = input.background_undo_count != 0
         || (format == BitmapFormat::Png && input.source_alpha_type != 0 && ![1, 2].contains(&input.background_mode));
-    let mut rendered = render_bitmap(&BitmapScene {
+    let mut rendered = render_bitmap_painted(&BitmapScene {
         geometry, width: input.width, height: input.height, scale, has_alpha, hidden_regions: input.hidden_regions,
-    }).map_err(|error| BitmapExportError::Message(error.0))?;
+    }, paints).map_err(|error| BitmapExportError::Message(error.0))?;
     if has_alpha && matches!(format, BitmapFormat::Png | BitmapFormat::Tiff) {
         // Qt's PNG/TIFF paths convert to straight channels. BMP/JPEG read
         // stored RGB directly, including premultiplied background edits.

@@ -140,9 +140,9 @@ struct Background {
     // 1u is Oklab color
     color_space: u32,
     solid: Hsla,
-    gradient_angle_or_pattern_height: f32,
+    gradient_parameter: f32,
     colors: array<LinearColorStop, 2>,
-    pad: u32,
+    gradient_auxiliary: f32,
 }
 
 struct AtlasTextureId {
@@ -206,39 +206,7 @@ fn distance_from_clip_rect_transformed(unit_vertex: vec2<f32>, bounds: Bounds, c
     return distance_from_clip_rect_impl(transformed, clip_bounds);
 }
 
-// https://gamedev.stackexchange.com/questions/92015/optimized-linear-to-srgb-glsl
-fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
-    let cutoff = srgb < vec3<f32>(0.04045);
-    let higher = pow((srgb + vec3<f32>(0.055)) / vec3<f32>(1.055), vec3<f32>(2.4));
-    let lower = srgb / vec3<f32>(12.92);
-    return select(higher, lower, cutoff);
-}
-
-fn srgb_to_linear_component(a: f32) -> f32 {
-    let cutoff = a < 0.04045;
-    let higher = pow((a + 0.055) / 1.055, 2.4);
-    let lower = a / 12.92;
-    return select(higher, lower, cutoff);
-}
-
-fn linear_to_srgb(linear: vec3<f32>) -> vec3<f32> {
-    let cutoff = linear < vec3<f32>(0.0031308);
-    let higher = vec3<f32>(1.055) * pow(linear, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
-    let lower = linear * vec3<f32>(12.92);
-    return select(higher, lower, cutoff);
-}
-
-/// Convert a linear color to sRGBA space.
-fn linear_to_srgba(color: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(linear_to_srgb(color.rgb), color.a);
-}
-
-/// Convert a sRGBA color to linear space.
-fn srgba_to_linear(color: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(srgb_to_linear(color.rgb), color.a);
-}
-
-/// Hsla to linear RGBA conversion.
+/// HSL to sRGB conversion.
 fn hsla_to_rgba(hsla: Hsla) -> vec4<f32> {
     let h = hsla.h * 6.0; // Now, it's an angle but scaled in [0, 6) range
     let s = hsla.s;
@@ -407,18 +375,23 @@ fn prepare_gradient_color(tag: u32, color_space: u32,
 
     if (tag == 0u || tag == 2u || tag == 3u) {
         result.solid = hsla_to_rgba(solid);
-    } else if (tag == 1u) {
-        // The hsla_to_rgba is returns a linear sRGB color
+    } else if (tag == 1u || tag == 4u || tag == 5u) {
+        // HSL supplies encoded sRGB channels.
         result.color0 = hsla_to_rgba(colors[0].color);
         result.color1 = hsla_to_rgba(colors[1].color);
 
+        if (tag == 5u) {
+            let middle = hsla_to_rgba(solid);
+            if (color_space == 1u) {
+                result.solid = linear_srgb_to_oklab(middle);
+            } else {
+                result.solid = middle;
+            }
+        }
+
         // Prepare color space in vertex for avoid conversion
         // in fragment shader for performance reasons
-        if (color_space == 0u) {
-            // sRGB
-            result.color0 = linear_to_srgba(result.color0);
-            result.color1 = linear_to_srgba(result.color1);
-        } else if (color_space == 1u) {
+        if (color_space == 1u) {
             // Oklab
             result.color0 = linear_srgb_to_oklab(result.color0);
             result.color1 = linear_srgb_to_oklab(result.color1);
@@ -436,53 +409,71 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
         default: {
             return solid_color;
         }
-        case 1u: {
-            // Linear gradient background.
-            // -90 degrees to match the CSS gradient angle.
-            let angle = background.gradient_angle_or_pattern_height;
-            let radians = (angle % 360.0 - 90.0) * M_PI_F / 180.0;
-            var direction = vec2<f32>(cos(radians), sin(radians));
+        case 1u, 4u, 5u: {
+            var t: f32;
+            if (background.tag == 4u) {
+                let center = bounds.origin + bounds.size * vec2<f32>(background.gradient_parameter, background.gradient_auxiliary);
+                t = distance(position, center) / bounds.size.x;
+            } else {
+                // -90 degrees to match the CSS gradient angle.
+                let angle = background.gradient_parameter;
+                let radians = (angle % 360.0 - 90.0) * M_PI_F / 180.0;
+                var direction = vec2<f32>(cos(radians), sin(radians));
+
+
+                // Expand the short side to be the same as the long side
+                if (bounds.size.x > bounds.size.y) {
+                    direction.y *= bounds.size.y / bounds.size.x;
+                } else {
+                    direction.x *= bounds.size.x / bounds.size.y;
+                }
+
+                // Get the t value for the linear gradient with the color stop percentages.
+                let half_size = bounds.size / 2.0;
+                let center = bounds.origin + half_size;
+                let center_to_point = position - center;
+                t = dot(center_to_point, direction) / length(direction);
+                // Check the direct to determine the use x or y
+                if (abs(direction.x) > abs(direction.y)) {
+                    t = (t + half_size.x) / bounds.size.x;
+                } else {
+                    t = (t + half_size.y) / bounds.size.y;
+                }
+
+            }
             let stop0_percentage = background.colors[0].percentage;
             let stop1_percentage = background.colors[1].percentage;
-
-            // Expand the short side to be the same as the long side
-            if (bounds.size.x > bounds.size.y) {
-                direction.y *= bounds.size.y / bounds.size.x;
-            } else {
-                direction.x *= bounds.size.x / bounds.size.y;
-            }
-
-            // Get the t value for the linear gradient with the color stop percentages.
-            let half_size = bounds.size / 2.0;
-            let center = bounds.origin + half_size;
-            let center_to_point = position - center;
-            var t = dot(center_to_point, direction) / length(direction);
-            // Check the direct to determine the use x or y
-            if (abs(direction.x) > abs(direction.y)) {
-                t = (t + half_size.x) / bounds.size.x;
-            } else {
-                t = (t + half_size.y) / bounds.size.y;
-            }
-
             // Adjust t based on the stop percentages
             t = (t - stop0_percentage) / (stop1_percentage - stop0_percentage);
             t = clamp(t, 0.0, 1.0);
 
+            var start = color0;
+            var end = color1;
+            if (background.tag == 5u) {
+                let stop = background.gradient_auxiliary;
+                if (t < stop) {
+                    end = solid_color;
+                    t /= stop;
+                } else {
+                    start = solid_color;
+                    t = (t - stop) / (1.0 - stop);
+                }
+            }
             switch (background.color_space) {
                 default: {
-                    background_color = srgba_to_linear(mix(color0, color1, t));
+                    background_color = mix(start, end, t);
                 }
                 case 1u: {
-                    let oklab_color = mix(color0, color1, t);
+                    let oklab_color = mix(start, end, t);
                     background_color = oklab_to_linear_srgb(oklab_color);
                 }
             }
         }
         case 2u: {
             // pattern slash
-            let gradient_angle_or_pattern_height = background.gradient_angle_or_pattern_height;
-            let pattern_width = (gradient_angle_or_pattern_height / 65535.0f) / 255.0f;
-            let pattern_interval = (gradient_angle_or_pattern_height % 65535.0f) / 255.0f;
+            let gradient_parameter = background.gradient_parameter;
+            let pattern_width = (gradient_parameter / 65535.0f) / 255.0f;
+            let pattern_interval = (gradient_parameter % 65535.0f) / 255.0f;
             let pattern_height = pattern_width + pattern_interval;
             let stripe_angle = M_PI_F / 4.0;
             let pattern_period = pattern_height * sin(stripe_angle);
@@ -499,7 +490,7 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
         }
         case 3u: {
             // checkerboard
-            let size = background.gradient_angle_or_pattern_height;
+            let size = background.gradient_parameter;
             let relative_position = position - bounds.origin;
 
             let x_index = floor(relative_position.x / size);

@@ -137,7 +137,6 @@ pub struct ObjectiveState<'a> {
     border_counts: [usize; 4],
     settings: Settings,
     image_kernel: Option<&'a mut ImageKernel>,
-    image_positions: Vec<f64>,
 }
 
 impl ObjectiveState<'_> {
@@ -167,7 +166,7 @@ impl ObjectiveState<'_> {
         ObjectiveState { geometry, points, references: Vec::new(), quadratic_flags, penalty_counts,
             border_counts: [0; 4], settings: Settings { measurement: 0, prior: 0, strength: 0.0, length_weight: 0.0,
                 pressure: 0.0, inversion_prior: 0.0, inversion_measurement: 0.0 },
-            image_kernel: None, image_positions: Vec::new() }
+            image_kernel: None }
     }
 }
 
@@ -228,15 +227,14 @@ fn read_objective_input<'a>(input: &mut SmoothingInput<'a>) -> Result<ObjectiveS
         inversion_prior: nonnegative(top("anti_inv_pot_prior_scale"), "anti_inv_pot_prior_scale")?,
         inversion_measurement: nonnegative(top("anti_inv_pot_meas_scale"), "anti_inv_pot_meas_scale")? };
     let image_kernel = if settings.measurement == 1 { Some(read_image_kernel(input)?) } else { None };
-    let image_positions = if image_kernel.is_some() { vec![0.0; node_count * 2] } else { Vec::new() };
     Ok(ObjectiveState { geometry: geometry.clone(), points, references, quadratic_flags, penalty_counts: input.penalty_counts.to_vec(),
-        border_counts: [b[0] as usize, b[1] as usize, b[2] as usize, b[3] as usize], settings, image_kernel, image_positions })
+        border_counts: [b[0] as usize, b[1] as usize, b[2] as usize, b[3] as usize], settings, image_kernel })
 }
 
 fn read_image_kernel<'a>(input: &mut SmoothingInput<'a>) -> Result<&'a mut ImageKernel, String> {
     let geometry = input.geometry;
     match input.image_model.take() {
-        Some(model) => model.read_kernel(geometry).map_err(|e| e.0),
+        Some(model) => { let kernel=model.read_kernel(geometry).map_err(|e|e.0)?;kernel.forget_trace();Ok(kernel) },
         None => Err("Image measurement code 1 needs a matching createContourImageModel instance.".into()),
     }
 }
@@ -334,21 +332,118 @@ fn energy_only(state: &mut ObjectiveState) -> Result<f64, String> { Ok(objective
 /// already validated it to be 0 or 3, so the per-sample `settings.prior == 0`
 /// test is decided once here and handed to the body as a const parameter.
 fn objective_terms_const<const ENERGY: bool, const GRADIENT: bool>(state: &mut ObjectiveState) -> Result<(f64, Option<Vec<f64>>), String> {
+    evaluate_objective::<ENERGY, GRADIENT, true>(state)
+}
+
+fn evaluate_objective<const ENERGY: bool, const GRADIENT: bool, const CACHE_DERIVATIVES: bool>(state: &mut ObjectiveState) -> Result<(f64, Option<Vec<f64>>), String> {
     if state.settings.prior == 0 {
-        objective_terms_prior::<ENERGY, GRADIENT, true>(state)
+        objective_terms_prior::<ENERGY, GRADIENT, true, CACHE_DERIVATIVES>(state)
     } else {
-        objective_terms_prior::<ENERGY, GRADIENT, false>(state)
+        objective_terms_prior::<ENERGY, GRADIENT, false, CACHE_DERIVATIVES>(state)
     }
 }
 
-fn objective_terms_prior<const ENERGY: bool, const GRADIENT: bool, const PRIOR_ZERO: bool>(state: &mut ObjectiveState) -> Result<(f64, Option<Vec<f64>>), String> {
+fn objective_terms_prior<const ENERGY: bool, const GRADIENT: bool, const PRIOR_ZERO: bool, const CACHE_DERIVATIVES: bool>(state: &mut ObjectiveState) -> Result<(f64, Option<Vec<f64>>), String> {
     let include_energy = ENERGY;
     let include_gradient = GRADIENT;
-    let ObjectiveState { geometry, points, references, penalty_counts, quadratic_flags, border_counts, settings, image_kernel, image_positions } = state;
+    let ObjectiveState { geometry, points, references, penalty_counts, quadratic_flags, border_counts, settings, image_kernel } = state;
+    let prior = || contour_prior::<ENERGY, GRADIENT, PRIOR_ZERO>(&geometry.regions, points, quadratic_flags, settings);
+    let mut measure = || match image_kernel {
+        Some(kernel) if include_energy && settings.measurement == 1 =>
+            Ok::<f64,String>(kernel.transport.evaluate::<CACHE_DERIVATIVES>(points.as_flattened())),
+        _ => Ok(0.0),
+    };
+    // The fold within each term stays serial. Only the two independent terms overlap.
+    #[cfg(not(target_arch = "wasm32"))]
+    let ((mut energy, mut gradient), measured) = if ENERGY && settings.measurement == 1 && points.len() >= 1024 && rayon::current_num_threads() > 1 {
+        // Keep the raster kernel and its persistent scratch on the calling thread.
+        let mut contour = None;
+        let measured = rayon::in_place_scope(|scope| {
+            scope.spawn(|_| contour = Some(prior()));
+            measure()
+        });
+        (contour.expect("scoped contour calculation completed"), measured)
+    } else {
+        (prior(), measure())
+    };
+    #[cfg(target_arch = "wasm32")]
+    let ((mut energy, mut gradient), measured) = (prior(), measure());
+    // `references` is two `f32` channels per node and the gradient two `f64` channels
+    // per node, so the loops below address one node at a time instead of computing
+    // `node * 2` and `node * 2 + 1` and bounds-checking each of the four loads and
+    // four stores. `references` is allocated as two channels per node and `gradient`
+    // as `points.len() * 2`, so both remainders are empty; `debug_assert` pins that,
+    // and a non-empty remainder would still be handled correctly by the `as_chunks`
+    // contract (it is simply never indexed here). The same channels feed the same
+    // expressions in the same order.
+    let (reference_pairs, reference_remainder) = references.as_chunks::<2>();
+    debug_assert!(reference_remainder.is_empty(), "references are two channels per node");
+    if settings.measurement == 1 {
+        let image_positions = points.as_flattened();
+        let kernel = image_kernel.as_mut().expect("prepared image kernel");
+        if include_energy { energy = measured? + energy; }
+        if include_gradient { kernel.transport.gradient(&mut gradient); }
+    } else {
+        let (gradient_nodes, gradient_remainder) = gradient.as_chunks_mut::<2>();
+        debug_assert!(gradient_remainder.is_empty(), "the gradient is two channels per node");
+        for (node, p) in points.iter().enumerate() {
+            let reference = &reference_pairs[node];
+            let dx = p[0] - reference[0] as f64; let dy = p[1] - reference[1] as f64;
+            if settings.measurement == 0 {
+                if include_energy { energy = (dy * dy + dx * dx) + energy; }
+                if include_gradient {
+                    gradient_nodes[node][0] = dx + dx + gradient_nodes[node][0];
+                    gradient_nodes[node][1] = dy + dy + gradient_nodes[node][1];
+                }
+            } else {
+                let distance = (dy * dy + dx * dx).sqrt();
+                if include_energy {
+                    let excess = distance - 0.7; let penalty = if excess <= 0.0 { 0.0 } else { excess };
+                    energy = penalty * penalty + energy;
+                }
+                if include_gradient && distance > 0.7 {
+                    let fraction = 1.0 - 0.7 / distance; let factor = fraction + fraction;
+                    gradient_nodes[node][0] = dx * factor + gradient_nodes[node][0];
+                    gradient_nodes[node][1] = dy * factor + gradient_nodes[node][1];
+                }
+            }
+        }
+    }
+    {
+        let (gradient_nodes, gradient_remainder) = gradient.as_chunks_mut::<2>();
+        debug_assert!(gradient_remainder.is_empty(), "the gradient is two channels per node");
+        for (node, p) in points.iter().enumerate() {
+            if penalty_counts[node] == 0 { continue; }
+            let reference = &reference_pairs[node];
+            let dx = p[0] - reference[0] as f64; let dy = p[1] - reference[1] as f64;
+            let scale = penalty_counts[node] as f64 * settings.inversion_measurement;
+            if include_energy { energy = scale * (dy * dy + dx * dx) + energy; }
+            if !include_gradient { continue; }
+            let factor = scale + scale;
+            gradient_nodes[node][0] = factor * dx + gradient_nodes[node][0];
+            gradient_nodes[node][1] = factor * dy + gradient_nodes[node][1];
+        }
+    }
+    if !include_gradient { return Ok((energy, None)); }
+    let [left, right, top, bottom] = *border_counts;
+    gradient[1] = 0.0;
+    for node in 0..left + right { gradient[node * 2] = 0.0; }
+    gradient[left * 2 - 1] = 0.0;
+    gradient[left * 2 + 1] = 0.0;
+    gradient[(left + right) * 2 - 1] = 0.0;
+    for node in left + right..left + right + top + bottom { gradient[node * 2 + 1] = 0.0; }
+    Ok((energy, Some(gradient)))
+}
+
+fn contour_prior<const ENERGY: bool, const GRADIENT: bool, const PRIOR_ZERO: bool>(
+    regions: &[crate::contours::Region], points: &[P], quadratic_flags: &[u8], settings: &Settings,
+) -> (f64, Vec<f64>) {
+    let include_energy = ENERGY;
+    let include_gradient = GRADIENT;
     let mut gradient = if include_gradient { vec![0.0; points.len() * 2] } else { Vec::new() };
     let barrier_scale = settings.inversion_prior / settings.strength;
     let mut energy = 0.0;
-    for region in &geometry.regions {
+    for region in regions {
         let (contour, boundary) = (&region.contour, &region.boundary);
         let len = contour.len();
         // The wrap-around sample is peeled out of the loop, so the body runs over
@@ -424,7 +519,7 @@ fn objective_terms_prior<const ENERGY: bool, const GRADIENT: bool, const PRIOR_Z
     if include_energy { energy *= settings.strength; }
     if include_gradient { for g in gradient.iter_mut() { *g = settings.strength * *g; } }
     let pressure_scale = settings.strength * settings.pressure;
-    for region in &geometry.regions {
+    for region in regions {
         if region.pixel_count >= 8 { continue; }
         let difference = region_area(points, &region.contour) - region.pixel_count as f64;
         if include_energy { energy = difference * difference * pressure_scale + energy; }
@@ -432,71 +527,7 @@ fn objective_terms_prior<const ENERGY: bool, const GRADIENT: bool, const PRIOR_Z
         let weighted = difference * pressure_scale; let factor = weighted + weighted;
         add_pressure_gradient(&mut gradient, points, &region.contour, factor);
     }
-    // `references` is two `f32` channels per node and the gradient two `f64` channels
-    // per node, so the loops below address one node at a time instead of computing
-    // `node * 2` and `node * 2 + 1` and bounds-checking each of the four loads and
-    // four stores. `references` is allocated as two channels per node and `gradient`
-    // as `points.len() * 2`, so both remainders are empty; `debug_assert` pins that,
-    // and a non-empty remainder would still be handled correctly by the `as_chunks`
-    // contract (it is simply never indexed here). The same channels feed the same
-    // expressions in the same order.
-    let (reference_pairs, reference_remainder) = references.as_chunks::<2>();
-    debug_assert!(reference_remainder.is_empty(), "references are two channels per node");
-    if settings.measurement == 1 {
-        for (node, p) in points.iter().enumerate() { image_positions[node * 2] = p[0]; image_positions[node * 2 + 1] = p[1]; }
-        let kernel = image_kernel.as_mut().expect("prepared image kernel");
-        if include_energy { energy = kernel.energy(image_positions).map_err(|e| e.0)? + energy; }
-        if include_gradient { kernel.add_gradient(&mut gradient, image_positions); }
-    } else {
-        let (gradient_nodes, gradient_remainder) = gradient.as_chunks_mut::<2>();
-        debug_assert!(gradient_remainder.is_empty(), "the gradient is two channels per node");
-        for (node, p) in points.iter().enumerate() {
-            let reference = &reference_pairs[node];
-            let dx = p[0] - reference[0] as f64; let dy = p[1] - reference[1] as f64;
-            if settings.measurement == 0 {
-                if include_energy { energy = (dy * dy + dx * dx) + energy; }
-                if include_gradient {
-                    gradient_nodes[node][0] = dx + dx + gradient_nodes[node][0];
-                    gradient_nodes[node][1] = dy + dy + gradient_nodes[node][1];
-                }
-            } else {
-                let distance = (dy * dy + dx * dx).sqrt();
-                if include_energy {
-                    let excess = distance - 0.7; let penalty = if excess <= 0.0 { 0.0 } else { excess };
-                    energy = penalty * penalty + energy;
-                }
-                if include_gradient && distance > 0.7 {
-                    let fraction = 1.0 - 0.7 / distance; let factor = fraction + fraction;
-                    gradient_nodes[node][0] = dx * factor + gradient_nodes[node][0];
-                    gradient_nodes[node][1] = dy * factor + gradient_nodes[node][1];
-                }
-            }
-        }
-    }
-    {
-        let (gradient_nodes, gradient_remainder) = gradient.as_chunks_mut::<2>();
-        debug_assert!(gradient_remainder.is_empty(), "the gradient is two channels per node");
-        for (node, p) in points.iter().enumerate() {
-            if penalty_counts[node] == 0 { continue; }
-            let reference = &reference_pairs[node];
-            let dx = p[0] - reference[0] as f64; let dy = p[1] - reference[1] as f64;
-            let scale = penalty_counts[node] as f64 * settings.inversion_measurement;
-            if include_energy { energy = scale * (dy * dy + dx * dx) + energy; }
-            if !include_gradient { continue; }
-            let factor = scale + scale;
-            gradient_nodes[node][0] = factor * dx + gradient_nodes[node][0];
-            gradient_nodes[node][1] = factor * dy + gradient_nodes[node][1];
-        }
-    }
-    if !include_gradient { return Ok((energy, None)); }
-    let [left, right, top, bottom] = *border_counts;
-    gradient[1] = 0.0;
-    for node in 0..left + right { gradient[node * 2] = 0.0; }
-    gradient[left * 2 - 1] = 0.0;
-    gradient[left * 2 + 1] = 0.0;
-    gradient[(left + right) * 2 - 1] = 0.0;
-    for node in left + right..left + right + top + bottom { gradient[node * 2 + 1] = 0.0; }
-    Ok((energy, Some(gradient)))
+    (energy, gradient)
 }
 
 /// The runtime-flag form, kept for the equivalence tests: it dispatches to the
@@ -624,9 +655,11 @@ fn quadratic_line(state: &mut ObjectiveState, c: &LineControls, direction: &[f64
         let backup = state.points.clone();
         base_energy = energy;
         move_points(&mut state.points, borders, c, direction, epsilon);
-        let first_energy = energy_only(state)?;
+        // The accepted position is evaluated again below, even when it coincides
+        // with a probe. Neither probe supplies the controller's derivative cache.
+        let first_energy = evaluate_objective::<true, false, false>(state)?.0;
         move_points(&mut state.points, borders, c, direction, epsilon);
-        let second_energy = energy_only(state)?;
+        let second_energy = evaluate_objective::<true, false, false>(state)?.0;
         let squared = epsilon * epsilon;
         let curvature = ((second_energy - (first_energy + first_energy)) + base_energy) / (squared + squared);
         let mut offset = 0.0;
@@ -736,7 +769,7 @@ fn cached_line(state: &mut ObjectiveState, c: &LineControls, direction: &[f64], 
     Ok(line)
 }
 
-fn read_prepared_repair<'a>(input: &mut SmoothingInput<'a>, state: &mut ObjectiveState<'a>) -> Result<Option<ContourRepair>, String> {
+fn read_prepared_repair<'a>(input: &mut SmoothingInput<'a>, state: &mut ObjectiveState<'a>) -> Result<Option<ContourRepair<'a>>, String> {
     let Some(nearby_edges) = input.nearby_edges else { return Ok(None) };
     let (nodes, regions) = (&state.geometry.nodes, &state.geometry.regions);
     let ri = input.repair_interval;
@@ -751,7 +784,7 @@ fn read_prepared_repair<'a>(input: &mut SmoothingInput<'a>, state: &mut Objectiv
         }
     }
     if state.image_kernel.is_none() { state.image_kernel = Some(read_image_kernel(input)?); }
-    Ok(Some(ContourRepair::new(regions.len(), nearby_edges.to_vec())))
+    Ok(Some(ContourRepair::new(regions.len(), nearby_edges)))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -787,7 +820,70 @@ fn refresh_quadratic_flags(state: &mut ObjectiveState) {
     state.quadratic_flags.extend(state.geometry.nodes.iter().map(|n| n.flags));
 }
 
-/// Original prepared Fletcher-Reeves controller, before multi-phase smoothing.
+const SECANT_HISTORY: usize = 5;
+
+// Relative energy tolerance, not a bound on pixel or color error. Compare
+// a whole secant history so one short or rejected step cannot end a phase.
+fn settled_window(start: f64, end: f64) -> bool {
+    start.is_finite() && start > 0. && end <= start && start - end <= start / 255.
+}
+
+#[test]
+fn settled_window_uses_relative_progress_without_accepting_increases() {
+    assert!(settled_window(255., 254.));
+    assert!(settled_window(510., 508.));
+    assert!(!settled_window(255., 253.));
+    assert!(!settled_window(255., 256.));
+    assert!(!settled_window(f64::INFINITY, 0.));
+}
+
+struct SecantPair {
+    displacement: Vec<f64>,
+    gradient_change: Vec<f64>,
+    inverse_curvature: f64,
+    hessian_scale: f64,
+}
+
+// Use the displacement after border projection: the unconstrained direction
+// can predict descent entirely along a coordinate that cannot move.
+fn sufficient_decrease(initial: f64, trial: f64, slope: f64) -> bool {
+    slope < 0. && trial < initial && trial - initial <= 1e-4 * slope
+}
+
+#[test]
+fn projected_step_requires_real_and_sufficient_descent() {
+    assert!(sufficient_decrease(4., 3., -2.));
+    assert!(!sufficient_decrease(4., 4., -1.));
+    assert!(!sufficient_decrease(4., 3.99999, -10.));
+    assert!(!sufficient_decrease(4., 3., 0.));
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// Apply the limited-memory BFGS inverse Hessian to the current gradient.
+fn secant_direction(history: &std::collections::VecDeque<SecantPair>, gradient: &[f64], direction: &mut [f64]) {
+    direction.copy_from_slice(gradient);
+    let mut alpha = [0.; SECANT_HISTORY];
+    for (i, pair) in history.iter().enumerate().rev() {
+        alpha[i] = pair.inverse_curvature * dot(&pair.displacement, direction);
+        for (v, y) in direction.iter_mut().zip(&pair.gradient_change) {
+            *v -= alpha[i] * y;
+        }
+    }
+    if let Some(pair) = history.back() {
+        for v in direction.iter_mut() { *v *= pair.hessian_scale; }
+    }
+    for (i, pair) in history.iter().enumerate() {
+        let correction = alpha[i] - pair.inverse_curvature * dot(&pair.gradient_change, direction);
+        for (v, step) in direction.iter_mut().zip(&pair.displacement) {
+            *v += correction * step;
+        }
+    }
+}
+
+/// Optimize a prepared smoothing phase and publish accepted iterates.
 pub fn smoothing_optimize(input: &mut SmoothingInput, on_iteration: Option<&mut dyn FnMut(i64, &ObjectiveState) -> Result<(), String>>)
     -> Result<OptimizeResult, String> {
     match on_iteration {
@@ -816,8 +912,7 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
         !relative_tolerance.is_finite() || relative_tolerance < 0.0 || !absolute_tolerance.is_finite() || absolute_tolerance < 0.0 {
         return Err("Invalid conjugate-gradient phase controls.".into());
     }
-    let (min_iterations, max_iterations, restart_interval, knockout) =
-        (min_iterations as i64, max_iterations as i64, restart_interval as i64, knockout as i64);
+    let (min_iterations, max_iterations, knockout) = (min_iterations as i64, max_iterations as i64, knockout as i64);
     let mut cache = None;
     if line_type == 5.0 {
         let seeing = pv("cg_num_seeing_steps"); let blind = pv("cg_num_blind_steps"); let blend = pv("cg_blind_blend_latest");
@@ -831,16 +926,17 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
     let repair_interval = input.repair_interval as i64;
     let (mut energy, g) = objective_terms_const::<true, true>(&mut state)?;
     let mut stored_gradient = g.unwrap();
-    let mut norm = 0.0;
-    for ch in 0..direction.len() {
-        direction[ch] = -stored_gradient[ch];
-        norm = direction[ch] * direction[ch] + norm;
-    }
-    let mut baseline = energy; let mut epsilon = controls.epsilon; let mut step = 0.0; let mut beta = 0.0;
+    for (d, g) in direction.iter_mut().zip(&stored_gradient) { *d = -g; }
+    let mut baseline = energy; let mut epsilon = controls.epsilon; let mut step = 0.0;
     let (mut iterations, mut restarts, mut line_iterations, mut countdown) = (0i64, 0i64, 0i64, 0i64);
+    let mut history = std::collections::VecDeque::with_capacity(SECANT_HISTORY);
+    let mut window = (energy, 0usize);
+    let mut before = Vec::with_capacity(direction.len());
     while iterations < max_iterations {
         if energy < baseline { baseline = energy; }
         controls.epsilon = epsilon;
+        state.points.as_flattened().clone_into(&mut before);
+        let mut repaired = false;
         // The segment borrows the controller's live direction; nothing is copied.
         // The controller's next step needs the gradient at the position this
         // segment leaves behind, and the segment's last evaluation already
@@ -855,10 +951,27 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
         // discarded; the iteration observer is read-only, so it cannot
         // invalidate anything.
         let fuse_gradient = repair.is_none();
-        let line = match cache.as_mut() {
+        let mut unit_line = None;
+        if fuse_gradient && !history.is_empty() && cache.as_ref().is_none_or(|c| c.blind == 0) {
+            let peak = direction.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+            let unit = if controls.max_step > 0. && peak > controls.max_step {
+                controls.max_step / peak
+            } else { 1. };
+            move_points(&mut state.points, state.border_counts, &controls, &direction, unit);
+            let slope = stored_gradient.iter().zip(state.points.as_flattened()).zip(&before)
+                .map(|((g, x), old)| g * (x - old)).sum();
+            let (trial, gradient) = objective_terms_const::<true, true>(&mut state)?;
+            if sufficient_decrease(energy, trial, slope) {
+                unit_line = Some(Line { energy: trial, delta: trial - energy, epsilon,
+                    step: unit, iterations: 1, gradient });
+            } else {
+                state.points.as_flattened_mut().copy_from_slice(&before);
+            }
+        }
+        let line = if let Some(line) = unit_line { line } else { match cache.as_mut() {
             Some(cache) => cached_line(&mut state, &controls, &direction, cache, energy, step, iterations, fuse_gradient),
             None => quadratic_line(&mut state, &controls, &direction, energy, fuse_gradient),
-        }?;
+        }? };
         energy = line.energy; epsilon = line.epsilon; step = line.step; line_iterations += line.iterations;
         if let Some(repair) = repair.as_mut() {
             let changed = if iterations % repair_interval == repair_interval - 1 {
@@ -870,7 +983,8 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
             // The repair wrote flags through the view; re-derive before any read.
             refresh_quadratic_flags(&mut state);
             if changed {
-                beta = 0.0;
+                repaired = true;
+                history.clear();
                 energy = energy_only(&mut state)?;
                 baseline = energy;
                 for ch in 0..direction.len() { direction[ch] = -stored_gradient[ch]; }
@@ -880,35 +994,61 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
         if let Some(cb) = on_iteration.as_mut() {
             cb(iterations, &mut state)?;
         }
+        if repaired {
+            window = (energy, 0);
+        } else {
+            window.1 += 1;
+            if window.1 == SECANT_HISTORY {
+                if iterations > min_iterations && settled_window(window.0, energy) { break; }
+                window = (energy, 0);
+            }
+        }
         let improvement = baseline - energy;
         let relative = if baseline <= 0.0 { 0.0 } else { improvement / baseline };
         if relative < relative_tolerance || (improvement < absolute_tolerance && improvement >= 0.0) {
             countdown += 1;
             if knockout < countdown && min_iterations < iterations { break; }
         } else { countdown = 0; }
-        stored_gradient = match line.gradient {
+        let next_gradient = match line.gradient {
             Some(gradient) => gradient,
             None => objective_terms_const::<false, true>(&mut state)?.1.unwrap(),
         };
-        let previous_norm = norm;
-        norm = 0.0;
-        for v in &stored_gradient { norm = v * v + norm; }
-        beta = if previous_norm.abs() >= 1e-30 { norm / previous_norm } else { 0.0 };
-        let mut alignment = 0.0;
-        for ch in 0..direction.len() {
-            direction[ch] = beta * direction[ch] - stored_gradient[ch];
-            alignment = alignment - stored_gradient[ch] * direction[ch];
+        if !repaired {
+            let (mut curvature, mut displacement_norm, mut change_norm) = (0., 0., 0.);
+            for ((dx, x), (dy, g)) in before.iter_mut().zip(state.points.as_flattened())
+                .zip(stored_gradient.iter_mut().zip(&next_gradient))
+            {
+                *dx = x - *dx;
+                *dy = g - *dy;
+                curvature += *dx * *dy;
+                displacement_norm += *dx * *dx;
+                change_norm += *dy * *dy;
+            }
+            if curvature > f64::EPSILON.sqrt() * (displacement_norm * change_norm).sqrt() {
+                let recycled = if history.len() == SECANT_HISTORY { history.pop_front() } else { None };
+                let inverse_curvature = 1. / curvature;
+                history.push_back(SecantPair {
+                    displacement: std::mem::take(&mut before),
+                    gradient_change: stored_gradient,
+                    inverse_curvature,
+                    hessian_scale: 1. / (inverse_curvature * change_norm),
+                });
+                if let Some(pair) = recycled { before = pair.displacement; }
+            }
         }
-        if alignment <= 0.0 || iterations % restart_interval == 0 {
-            beta = 0.0;
-            for ch in 0..direction.len() { direction[ch] = -stored_gradient[ch]; }
+        stored_gradient = next_gradient;
+        secant_direction(&history, &stored_gradient, &mut direction);
+        if dot(&direction, &stored_gradient) <= 0. {
+            direction.clone_from(&stored_gradient);
+            history.clear();
             restarts += 1;
         }
+        for d in &mut direction { *d = -*d; }
         iterations += 1;
     }
     energy = energy_only(&mut state)?;
     let repair_state = repair.as_ref().map(|_| ContourRepair::node_state(&repair_view(&mut state)));
-    Ok(OptimizeResult { positions: state.points.iter().flatten().copied().collect(), energy, baseline, epsilon, step, beta,
+    Ok(OptimizeResult { positions: state.points.iter().flatten().copied().collect(), energy, baseline, epsilon, step, beta: 0.,
         iterations, restarts, line_iterations, countdown, stored_gradient, direction, repair_state })
 }
 
@@ -917,7 +1057,7 @@ pub(crate) fn optimize(input: &mut SmoothingInput, mut on_iteration: Option<&mut
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
 fn objective_terms_reference(state: &mut ObjectiveState, include_energy: bool, include_gradient: bool) -> Result<(f64, Option<Vec<f64>>), String> {
-    let ObjectiveState { geometry, points, references, penalty_counts, border_counts, settings, image_kernel, image_positions, quadratic_flags: _ } = state;
+    let ObjectiveState { geometry, points, references, penalty_counts, border_counts, settings, image_kernel, quadratic_flags: _ } = state;
     let mut gradient = if include_gradient { vec![0.0; points.len() * 2] } else { Vec::new() };
     let barrier_scale = settings.inversion_prior / settings.strength;
     let mut energy = 0.0;
@@ -965,10 +1105,10 @@ fn objective_terms_reference(state: &mut ObjectiveState, include_energy: bool, i
         }
     }
     if settings.measurement == 1 {
-        for (node, p) in points.iter().enumerate() { image_positions[node * 2] = p[0]; image_positions[node * 2 + 1] = p[1]; }
+        let image_positions = points.as_flattened();
         let kernel = image_kernel.as_mut().expect("prepared image kernel");
         if include_energy { energy = kernel.energy(image_positions).map_err(|e| e.0)? + energy; }
-        if include_gradient { kernel.add_gradient(&mut gradient, image_positions); }
+        if include_gradient { kernel.transport.gradient(&mut gradient); }
     } else {
         for (node, p) in points.iter().enumerate() {
             let dx = p[0] - references[node * 2] as f64; let dy = p[1] - references[node * 2 + 1] as f64;
@@ -1130,7 +1270,7 @@ mod direction_borrow {
             references, quadratic_flags, penalty_counts, border_counts: [2, 2, 0, 0],
             settings: Settings { measurement: 0, prior: 3, strength: 1.5, length_weight: 0.25,
                 pressure: 2.0, inversion_prior: 0.5, inversion_measurement: 0.75 },
-            image_kernel: None, image_positions: Vec::new() }
+            image_kernel: None }
     }
 
     fn controls() -> LineControls {
@@ -1259,10 +1399,10 @@ mod index_equivalence {
             for &gradient in &[true, false] {
                 let mut fast = ObjectiveState { geometry: geometry.clone(), points: points.to_vec(),
                     references: references.to_vec(), quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(), penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                    settings, image_kernel: None, image_positions: vec![0.0; points.len() * 2] };
+                    settings, image_kernel: None };
                 let mut slow = ObjectiveState { geometry: geometry.clone(), points: points.to_vec(),
                     references: references.to_vec(), quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(), penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                    settings, image_kernel: None, image_positions: vec![0.0; points.len() * 2] };
+                    settings, image_kernel: None };
                 let got = objective_terms(&mut fast, energy, gradient).expect("fast");
                 let want = objective_terms_reference(&mut slow, energy, gradient).expect("reference");
                 assert_eq!(want.0.to_bits(), got.0.to_bits(), "energy {label} energy={energy} gradient={gradient}");
@@ -1346,7 +1486,7 @@ mod index_equivalence {
                                 references: references.to_vec(),
                                 quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(),
                                 penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                                settings, image_kernel: None, image_positions: vec![0.0; points.len() * 2] };
+                                settings, image_kernel: None };
                             let mut fused = make();
                             let mut plain = make();
                             let initial = energy_only(&mut fused).expect("initial");
@@ -1429,7 +1569,7 @@ mod index_equivalence {
                     references: references.to_vec(),
                     quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(),
                     penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                    settings, image_kernel: None, image_positions: vec![0.0; pts.len() * 2] };
+                    settings, image_kernel: None };
                 let mut fused = make();
                 let mut plain = make();
                 let initial = energy_only(&mut fused).expect("initial");
@@ -1512,7 +1652,7 @@ mod index_equivalence {
                                 references: references.to_vec(),
                                 quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(),
                                 penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                                settings, image_kernel: None, image_positions: vec![0.0; points.len() * 2] };
+                                settings, image_kernel: None };
                             for &average in &[0.0f64, -5.0] {
                                 // `seeing = 0` puts every call in the blind block;
                                 // `blind = 1` keeps `position % 1 == 0`, so the
@@ -1622,7 +1762,7 @@ mod index_equivalence {
                     references: references.to_vec(),
                     quadratic_flags: geometry.nodes.iter().map(|n| n.flags).collect(),
                     penalty_counts: penalty_counts.to_vec(), border_counts: borders,
-                    settings, image_kernel: None, image_positions: vec![0.0; pts.len() * 2] };
+                    settings, image_kernel: None };
                 let cache_for = || Cache { seeing: 0, blind: 1, blend: 0.5, position: 0, average };
                 let mut fused = make();
                 let mut plain = make();
@@ -1865,7 +2005,7 @@ mod flag_cache_equivalence {
             pressure: 1.0, inversion_prior: 0.5, inversion_measurement: 0.75 };
         let quadratic_flags = geometry.nodes.iter().map(|n| n.flags).collect();
         ObjectiveState { geometry, points, references, quadratic_flags, penalty_counts,
-            border_counts: [2, 2, 0, 0], settings, image_kernel: None, image_positions: Vec::new() }
+            border_counts: [2, 2, 0, 0], settings, image_kernel: None }
     }
 
     /// The cache must equal the canonical flags after every refresh, and the

@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#[path = "../common/reviewed_references.rs"]
+pub mod reviewed_references;
 use serde_json::{Value,json};
 use openvector::document_controls::DocumentSettings;
 use openvector::image_document::{ImageDocument,DocumentSnapshot,AutomaticResult};
@@ -30,8 +32,24 @@ pub fn compare_settings(settings:&DocumentSettings,bits:&str,palette_bits:&str){
 fn float_value(value:f64)->Value{if value.is_finite(){json!(value)}else{json!({"float64Bits":value.to_le_bytes().iter().map(|b|format!("{b:02x}")).collect::<String>()})}}
 fn contours_value(state:&DocumentSnapshot)->Value{match &state.contours{None=>Value::Null,Some(geometry)=>{let mut out=geometry.to_json();for(i,node)in geometry.nodes.iter().enumerate(){out["nodes"][i]["x"]=float_value(node.x);out["nodes"][i]["y"]=float_value(node.y);}out}}}
 fn fitted_value(state:&DocumentSnapshot)->Value{match &state.fitting{None=>Value::Null,Some(fitting)=>{let mut out=fitting.geometry.to_json();for(i,node)in fitting.geometry.nodes.iter().enumerate(){out["nodes"][i]["x"]=float_value(node.x);out["nodes"][i]["y"]=float_value(node.y);}for(i,cubic)in fitting.geometry.cubics.iter().enumerate(){for(c,&v)in cubic.points.iter().enumerate(){out["cubics"][i]["points"][c]=float_value(v);}}out}}}
-pub fn compare_document_state(state:&DocumentSnapshot,expected:&Value,parameters:&Value){assert_eq!(state.progress as i64,expected["progress"].as_i64().unwrap(),"completion progress");compare_document_computation(state,expected,parameters);}
-pub fn compare_document_computation(state:&DocumentSnapshot,expected:&Value,parameters:&Value){
+pub fn compare_reviewed_geometry(id: &str, field: &str, actual: &Value, captured: &Value) {
+    reviewed_references::compare_json_or_capture(id, field, || actual, || compare_json(actual, captured, field));
+}
+
+pub fn compare_document_state(state: &DocumentSnapshot, expected: &Value, parameters: &Value) {
+    compare_reviewed_state("", state, expected, parameters);
+}
+
+pub fn compare_reviewed_state(id: &str, state: &DocumentSnapshot, expected: &Value, parameters: &Value) {
+    assert_eq!(state.progress as i64, expected["progress"].as_i64().unwrap(), "completion progress");
+    compare_reviewed_computation(id, state, expected, parameters);
+}
+
+pub fn compare_document_computation(state: &DocumentSnapshot, expected: &Value, parameters: &Value) {
+    compare_reviewed_computation("", state, expected, parameters);
+}
+
+pub fn compare_reviewed_computation(id: &str, state: &DocumentSnapshot, expected: &Value, parameters: &Value) {
     compare_settings(&state.settings,expected["settingsBits"].as_str().unwrap(),expected["committedPaletteArgbBits"].as_str().unwrap());
     assert_eq!(state.status as u64,expected["status"].as_u64().unwrap());assert_eq!(state.cancelled,expected["cancelled"].as_bool().unwrap());assert_eq!(state.processed,expected["processed"].as_bool().unwrap());assert_eq!(state.random_state as u64,expected["randomState"].as_u64().unwrap());
     // Serialize only compared fields. A full snapshot also expands three BGRA
@@ -44,7 +62,7 @@ pub fn compare_document_computation(state:&DocumentSnapshot,expected:&Value,para
     let mut palette_controls=Vec::new();palette_controls.extend_from_slice(&(state.parameters["PaletteFinder::cost_per_color"].as_f64().unwrap() as f32).to_le_bytes());for key in ["PaletteFinder::use_16_hist_bins","PaletteFinder::use_26_connected_peaks"]{palette_controls.extend_from_slice(&(state.parameters[key].as_f64().unwrap() as i32).to_le_bytes());}assert_eq!(palette_controls,hex(expected["paletteControlBits"].as_str().unwrap()),"palette controls");
     for(name,descriptor)in parameters.as_object().unwrap(){let value=&state.parameters[name];let values:Vec<&Value>=if let Some(a)=value.as_array(){a.iter().collect()}else{vec![value]};assert_eq!(values.len(),descriptor["count"].as_u64().unwrap() as usize,"{name} count");let mut encoded=Vec::new();for value in values{let number=value.as_f64().unwrap();match descriptor["kind"].as_str().unwrap(){"float64"=>encoded.extend_from_slice(&number.to_le_bytes()),"float32"=>encoded.extend_from_slice(&(number as f32).to_le_bytes()),_=>encoded.extend_from_slice(&(number as i32).to_le_bytes())}}assert_eq!(encoded,hex(expected["parameterBits"][name].as_str().unwrap()),"{name} bits");}
     if expected["segmentation"]["width"]==0&&expected["segmentation"]["height"]==0{assert!(state.segmentation.is_none());compare_json(&expected["segmentation"],&json!({"width":0,"height":0,"indices":[],"counts":[],"colorIndices":[],"palette":[]}),"empty segmentation");}else{let segmentation=state.segmentation.as_ref().map(|m|json!({"width":m.width,"height":m.height,"indices":m.indices,"palette":m.palette,"counts":m.counts,"colorIndices":m.color_indices}));compare_json(&segmentation.unwrap_or(Value::Null),&expected["segmentation"],"segmentation");}
-    compare_json(&contours_value(state),&expected["contours"],"complete contours");
-    if expected["smoothingMetadata"].is_null(){assert!(state.smoothing.is_none());}else{let smoothing=state.smoothing.as_ref().unwrap();let e=&expected["smoothingMetadata"];compare_json(&json!(smoothing.border_counts),&e["borderCounts"],"border counts");compare_json(&json!(smoothing.penalty_counts),&e["penaltyCounts"],"penalty counts");let actual:Vec<u32>=smoothing.reference_positions.iter().map(|v|v.to_bits()).collect();let expected:Vec<u32>=e["referencePositions"].as_array().unwrap().iter().map(|v|(v.as_f64().unwrap() as f32).to_bits()).collect();assert_eq!(actual,expected,"reference position bits");}
-    if expected["fittedGeometry"].is_null(){assert!(state.fitting.is_none());}else{compare_json(&fitted_value(state),&expected["fittedGeometry"],"complete fitted geometry");let output_chains=state.fitting.as_ref().and_then(|f|f.output_chains.as_ref()).map(|c|json!({"children":c.children,"holes":c.holes}));compare_json(&output_chains.unwrap_or(Value::Null),&expected["outputChains"],"complete output chains");}
+    compare_reviewed_geometry(id, "contours", &contours_value(state), &expected["contours"]);
+    if expected["smoothingMetadata"].is_null(){assert!(state.smoothing.is_none());}else{let smoothing=state.smoothing.as_ref().unwrap();let e=&expected["smoothingMetadata"];compare_json(&json!(smoothing.border_counts),&e["borderCounts"],"border counts");compare_reviewed_geometry(id, "penaltyCounts", &json!(smoothing.penalty_counts), &e["penaltyCounts"]);let actual:Vec<u32>=smoothing.reference_positions.iter().map(|v|v.to_bits()).collect();let expected:Vec<u32>=e["referencePositions"].as_array().unwrap().iter().map(|v|(v.as_f64().unwrap() as f32).to_bits()).collect();assert_eq!(actual,expected,"reference position bits");}
+    if expected["fittedGeometry"].is_null(){assert!(state.fitting.is_none());}else{compare_reviewed_geometry(id, "fittedGeometry", &fitted_value(state), &expected["fittedGeometry"]);let output_chains=state.fitting.as_ref().and_then(|f|f.output_chains.as_ref()).map(|c|json!({"children":c.children,"holes":c.holes}));compare_reviewed_geometry(id, "outputChains", &output_chains.unwrap_or(Value::Null), &expected["outputChains"]);}
 }

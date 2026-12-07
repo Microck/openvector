@@ -32,3 +32,7 @@ gpui_macos = { path = "vendor/gpui_macos" }
 gpui_wgpu = { path = "vendor/gpui_wgpu" }
 gpui_windows = { path = "vendor/gpui_windows" }
 gpui_apple = { path = "vendor/gpui_apple" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

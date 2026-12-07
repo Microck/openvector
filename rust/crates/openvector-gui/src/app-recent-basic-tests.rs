@@ -34,7 +34,7 @@ fn native_source(reference: &Value, native: &str, directory: &Directory) -> Path
     std::fs::write(&source, base64::engine::general_purpose::STANDARD.decode(reference["inputs"][native].as_str().unwrap()).unwrap()).unwrap();
     source
 }
-/// Fully automatic classifies this input as "Artwork, High, Two colors".
+/// Fully automatic classifies this input as "Artwork, High, 4 colors".
 fn bravo(directory: &Directory) -> PathBuf {
     let reference = reference();
     let native = reference["inputs"].as_object().unwrap().keys().find(|name| name.ends_with("\\bravo\\image.bmp")).unwrap().clone();
@@ -80,7 +80,7 @@ fn labels(app: &OpenVectorApp) -> Vec<String> {
 
 /// Retained cross-check: each automatic run records the selected settings,
 /// Reset application clears them, and the store finally holds exactly the
-/// native basic::0 record with its derived label.
+/// captured basic::0 fields with the current automatic palette choice.
 #[gpui::test]
 fn automatic_runs_record_native_basic_settings_and_reset_clears_them(cx: &mut gpui::TestAppContext) {
     let reference = reference();
@@ -107,8 +107,13 @@ fn automatic_runs_record_native_basic_settings_and_reset_clears_them(cx: &mut gp
     let values = &reference["privateValues"][0];
     assert_eq!(values["/VmQt::MainModel/num_mcu_settings"]["value"], 1);
     let restored = Preferences::load(path).unwrap();
-    assert_eq!(restored.recent_basic.entries().iter().map(|entry| entry.label.as_str()).collect::<Vec<_>>(), ["Artwork, High, Two colors"]);
-    assert_eq!(restored.recent_basic.stored_profiles(), json!([stored_settings_profile(&native_basic_entry(values, 0))]));
+    assert_eq!(restored.recent_basic.entries().iter().map(|entry| entry.label.as_str()).collect::<Vec<_>>(), ["Artwork, High, 4 colors"]);
+    let mut expected = native_basic_entry(values, 0);
+    assert_eq!((expected.settings.palette_mode, expected.color_count, expected.palette_color_count), (0, 2, 2));
+    expected.settings.palette_mode = 1;
+    expected.color_count = 4;
+    expected.palette_color_count = 4;
+    assert_eq!(restored.recent_basic.stored_profiles(), json!([stored_settings_profile(&expected)]));
 }
 
 /// A fitting that finds every stage cached, or any batch fitting, records
@@ -120,18 +125,18 @@ fn cached_and_batch_fitting_do_not_record(cx: &mut gpui::TestAppContext) {
     app.update_in(visual, |app, window, cx| {
         app.open(source.clone(), cx); finish(app, cx);
         app.dispatch(Action::Automatic, window, cx); finish(app, cx);
-        assert_eq!(labels(app), ["Artwork, High, Two colors"]);
+        assert_eq!(labels(app), ["Artwork, High, 4 colors"]);
         // The native clear slot has no control; clearing here makes a cached record visible.
         app.preferences.recent_basic.clear();
         app.process("fitting", Page::Review, cx); finish(app, cx);
         assert!(labels(app).is_empty(), "a cached fitting records nothing");
         app.dispatch(Action::Set("quality", json!(1)), window, cx); finish(app, cx);
-        assert_eq!(labels(app), ["Artwork, Medium, Two colors"]);
+        assert_eq!(labels(app), ["Artwork, Medium, 4 colors"]);
         app.dispatch(Action::Batch, window, cx);
         app.batch_queue.add_files(&[source.to_string_lossy().into_owned()]); app.batch = Some(app.batch_queue.snapshot());
         app.dispatch(Action::BatchStart, window, cx); finish(app, cx);
         assert_eq!(app.workflows.batch_result.as_ref().unwrap().converted, 1);
-        assert_eq!(labels(app), ["Artwork, Medium, Two colors"], "batch fitting records nothing");
+        assert_eq!(labels(app), ["Artwork, Medium, 4 colors"], "batch fitting records nothing");
     });
 }
 
@@ -156,7 +161,7 @@ fn replay_navigates_on_success_and_stays_on_mode_without_processing(cx: &mut gpu
         app.open(source, cx); finish(app, cx);
         app.dispatch(Action::Automatic, window, cx); finish(app, cx);
         app.dispatch(Action::Set("quality", json!(1)), window, cx); finish(app, cx);
-        assert_eq!(labels(app), ["Artwork, Medium, Two colors", "Artwork, High, Two colors"]);
+        assert_eq!(labels(app), ["Artwork, Medium, 4 colors", "Artwork, High, 4 colors"]);
         let high = app.preferences.recent_basic.entries()[1].profile.clone();
         to_mode(app, window, cx);
         app.dispatch(Action::Workflow(WorkflowAction::ToggleDisclosure(Disclosure::RecentBasicSettings)), window, cx);
@@ -164,7 +169,7 @@ fn replay_navigates_on_success_and_stays_on_mode_without_processing(cx: &mut gpu
         app.settings.advanced = true;
         replay(app, 1, window, cx); finish(app, cx);
         assert_eq!(app.wizard.page, Page::Review);
-        assert_eq!(labels(app), ["Artwork, High, Two colors", "Artwork, Medium, Two colors"]);
+        assert_eq!(labels(app), ["Artwork, High, 4 colors", "Artwork, Medium, 4 colors"]);
         assert!(!app.settings.advanced);
         assert_eq!(stored_settings_profile(&app.current_profile()), stored_settings_profile(&high));
 
@@ -172,7 +177,7 @@ fn replay_navigates_on_success_and_stays_on_mode_without_processing(cx: &mut gpu
         app.dispatch(Action::SkipReview, window, cx);
         replay(app, 1, window, cx); finish(app, cx);
         assert_eq!(app.wizard.page, Page::Export);
-        assert_eq!(labels(app), ["Artwork, Medium, Two colors", "Artwork, High, Two colors"]);
+        assert_eq!(labels(app), ["Artwork, Medium, 4 colors", "Artwork, High, 4 colors"]);
         app.dispatch(Action::SkipReview, window, cx);
 
         // A fixed palette without a color count requests exactly 0..0, which the

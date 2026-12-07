@@ -83,7 +83,7 @@ fn storage_paths_collide(a:&str,b:&str)->Result<bool>{
         Err(error)=>Err(error.to_string()),
     }
 }
-fn source(document:&mut ImageDocument,filename:&str,encoded:&[u8],shrink:bool)->Result<String>{let metadata=openvector::image_input::resolve_image_filename(filename);let decoded=openvector::image_input::decode_image(encoded).map_err(|e|e.to_string())?;document.set_source(decoded.width,decoded.height,&decoded.bgra,decoded.has_alpha,metadata.shadow_control as f64)?;drop(decoded);if shrink{document.shrink_source();}Ok(metadata.extension)}
+fn source(document:&mut ImageDocument,filename:&str,encoded:&[u8],shrink:bool)->Result<String>{let metadata=openvector::image_input::resolve_image_filename(filename);let decoded=openvector::image_input::decode_image(encoded).map_err(|e|e.to_string())?;document.set_decoded_source(&decoded,metadata.shadow_control as f64)?;drop(decoded);if shrink{document.shrink_source();}Ok(metadata.extension)}
 fn export_options(args:&Arguments)->Value{
     let mut options=json!({});
     for (flag,key) in [("layout","layout"),("dxf-mode","curveMode")]{if let Some(value)=args.get(flag){options[key]=json!(value);}}
@@ -163,10 +163,11 @@ pub fn vectorize(args:&[String])->Result<()>{
         // The closing refit processes the last committed settings, so it records those.
         if document.editing_state().is_some_and(|e|e.key!=document.state().stage_keys.segmentation_edits){selected.settings=document.state().settings.clone();finish(&mut document,&selected,&mut recent)?}else{document.snapshot()}
     }else{processed};
+    let bytes=if format=="svg"{document.export_svg(&export)?.into_bytes()}else if format=="pdf"{document.export_pdf(&export)?}else{
     let fitted=document.presentation_geometry().ok_or("Vector paths are unavailable. Update processing settings and run smoothing and fitting before exporting.")?.into_owned();
     let background=document.background_state();let hidden=background.hidden_regions.iter().map(|n|*n as i64).collect::<Vec<_>>();
-    let bytes=if let Some(format)=bitmap{
-        openvector::bitmap_export::export_bitmap(&BitmapExportInput{geometry:Some(&fitted),width:state.original.width as i64,height:state.original.height as i64,source_alpha_type:document.source_alpha_type(),background_mode:state.settings.background_mode,background_undo_count:background.undo.len(),hidden_regions:&hidden},&BitmapExportOptions{format,scale,flatten:args.flag("flatten")}).map_err(|e|match e{BitmapExportError::FlattenRequired=>"Non-PNG output may discard transparency. Use --flatten to continue, or --format png to preserve it.".into(),other=>other.to_string()})?
+    if let Some(format)=bitmap{
+        openvector::bitmap_export::export_bitmap_painted(&BitmapExportInput{geometry:Some(&fitted),width:state.original.width as i64,height:state.original.height as i64,source_alpha_type:document.source_alpha_type(),background_mode:state.settings.background_mode,background_undo_count:background.undo.len(),hidden_regions:&hidden},state.fitting.as_ref().map(|f|&f.paints),&BitmapExportOptions{format,scale,flatten:args.flag("flatten")}).map_err(|e|match e{BitmapExportError::FlattenRequired=>"Non-PNG output may discard transparency. Use --flatten to continue, or --format png to preserve it.".into(),other=>other.to_string()})?
     }else{
         let mut request=json!({"width":state.original.width,"height":state.original.height,"palette":document.presentation_palette(&fitted),"hiddenRegions":hidden,"layout":export.layout.name(),"thinStroke":export.thin_stroke,"compact":export.compact,"curveMode":export.curve_mode.name()});
         if format=="emf"{
@@ -174,7 +175,7 @@ pub fn vectorize(args:&[String])->Result<()>{
             request["referenceDevice"]=json!({"pixels":device.pixels,"millimeters":device.millimeters,"micrometers":device.micrometers});
         }
         crate::numeric::export(&format,&fitted,&request)?
-    };
+    }};
     if let Some(output)=output{let mut options=OpenOptions::new();options.write(true);if args.flag("force"){options.create(true).truncate(true);}else{options.create_new(true);}options.open(output).and_then(|mut f|f.write_all(&bytes)).map_err(|e|e.to_string())?;}else{std::io::stdout().write_all(&bytes).map_err(|e|e.to_string())?;}Ok(())
 }
 fn background(document:&mut ImageDocument,input:&Value)->Result<()>{

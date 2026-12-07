@@ -353,11 +353,13 @@ fn removed_preview_keeps_transparent_region_boundaries() {
         document.run_task(stage, &controls, None).unwrap();
     }
     let mut geometry = document.state().fitting.as_ref().unwrap().geometry.clone();
-    let input = VectorOutputInput::new(&geometry, 16, 16);
+    let mut input = VectorOutputInput::new(&geometry, 16, 16);
+    input.layout = openvector::export_options::Layout::Cutouts;
     let opaque = Scene::from_removed_output(&input).unwrap();
     for region in &mut geometry.regions { region.bgra[3] = 0; }
-    let input = VectorOutputInput::new(&geometry, 16, 16);
-    assert!(Scene::from_output(&input).unwrap().shapes.is_empty());
+    let mut input = VectorOutputInput::new(&geometry, 16, 16);
+    input.layout = openvector::export_options::Layout::Cutouts;
+    assert!(Scene::from_output(&input, &Default::default()).unwrap().shapes.is_empty());
     let transparent = Scene::from_removed_output(&input).unwrap();
     assert_eq!(transparent.shapes.iter().map(|shape| &shape.segments).collect::<Vec<_>>(),
         opaque.shapes.iter().map(|shape| &shape.segments).collect::<Vec<_>>());

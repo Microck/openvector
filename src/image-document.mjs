@@ -248,9 +248,9 @@ export class ImageDocument {
     this.sourceAlphaType();
     let completed = this.runTask('classification',{...settings,extension:input.extension}),state = completed.state;
     const {category,quality,paletteMode} = state.classification;
-    const recommendedBackgroundMode = Number(category === 1 && this.#sourceAlphaType === 1);
+    const recommendedBackgroundMode = 0;
     settings = {...settings,category,quality,paletteMode,backgroundMode:recommendedBackgroundMode,
-      background:Float32Array.of(1,1,1,recommendedBackgroundMode)};
+      background:Float32Array.of(1,1,1,0)};
     let paletteCount = null;
     const publish = stage => observeStage?.(stage,structuredClone(state),
       {settings:structuredClone(settings),paletteCount,recommendedBackgroundMode,didWork:completed.didWork});
@@ -308,9 +308,9 @@ export class ImageDocument {
       category:classify && requested.category===3 ? state.classification.category : requested.category,
       quality:classify && requested.quality===3 ? state.classification.quality : requested.quality,
       paletteMode:classify && requested.paletteMode===3 ? state.classification.paletteMode : requested.paletteMode};
-    const recommendedBackgroundMode = Number(settings.category===1 && sourceAlphaType===1);
+    const recommendedBackgroundMode = 0;
     if (!requested.advanced && requested.backgroundMode===3) settings = {...settings,backgroundMode:recommendedBackgroundMode,
-      background:Float32Array.of(1,1,1,recommendedBackgroundMode)};
+      background:Float32Array.of(1,1,1,0)};
     let paletteCount = null;
     // Basic auto-detect still evaluates 2..12 when classification resolves to
     // Flexible Palette. Advanced fixed mode evaluates only its requested count;

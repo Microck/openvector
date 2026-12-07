@@ -14,6 +14,7 @@ use crate::decimal_format::{fixed_decimal, general_rgb_decimal, stream_fixed_dec
 use crate::export_options::Layout;
 use crate::extended_arithmetic::{binary_double, binary_parts, coordinate_int32, round_significand};
 use crate::fitting::FitNode;
+use crate::paint_layers::{joined_arcs, PaintSupport};
 use num_bigint::BigInt;
 use num_traits::{Signed, Zero};
 use std::collections::{HashMap, HashSet};
@@ -204,9 +205,17 @@ pub trait VectorWriter {
     fn progress(&mut self, _percent: i32) -> Result<(), Self::Error> { Ok(()) }
     fn accept_color(&mut self, bgra: &[u8; 4]) -> bool;
     fn cutout_backing_alpha(&self) -> Option<u8> { None }
+    /// All enclosed opaque backings precede the visible paint layer.
+    fn begin_paints(&mut self) -> Result<(), Self::Error> { Ok(()) }
+    fn next_paint_level(&mut self) -> Result<(), Self::Error> { Ok(()) }
     fn begin_group(&mut self, _bgra: &[u8; 4]) -> Result<(), Self::Error> { Ok(()) }
     fn end_group(&mut self, _bgra: &[u8; 4]) -> Result<(), Self::Error> { Ok(()) }
     fn begin_shape(&mut self, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error>;
+    fn begin_region(&mut self, _region: usize, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error> {
+        self.begin_shape(bgra, has_holes)
+    }
+    fn reuse_backing(&mut self, _region: usize, _color: &[u8; 4]) -> Result<bool, Self::Error> { Ok(false) }
+    fn begin_cutout_backing(&mut self, bgra: &[u8; 4]) -> Result<(), Self::Error> { self.begin_shape(bgra, false) }
     fn end_shape(&mut self, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error>;
     fn line(&mut self, start: &FitNode, end: &FitNode, start_kind: u8) -> Result<(), Self::Error>;
     /// Oriented points, start kind, then the native direction flag.
@@ -242,7 +251,14 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
     };
     let shape_mode = options.shape_mode;
     let mut previous_phase = -1;
-    if shape_mode != 0
+    let layered = shape_mode == 0 && !options.thin_stroke && geometry.layers.is_some();
+    let opaque = |id: usize| regions[id].bgra[3] == 255
+        && is_output_region_visible(options.hidden_size, &options.hidden_words, id);
+    let active_layers: Vec<_> = geometry.layers.iter().flatten().filter(|layer| layered
+        && opaque(layer.region) && layer.covers.iter().all(|&front| opaque(front))).collect();
+    let mut underneath = vec![false; if layered { regions.len() } else { 0 }];
+    for layer in &active_layers { underneath[layer.region] = true; }
+    if (shape_mode != 0 || layered)
         && let Some(opaque_alpha) = writer.cutout_backing_alpha()
         && holes.iter().any(|paths| !paths.is_empty())
     {
@@ -252,44 +268,84 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
             regions[region].bgra[3] >= opaque_alpha
                 && is_output_region_visible(options.hidden_size, &options.hidden_words, region)
         };
-        let mut contains_transparency = vec![false; regions.len()];
-        for region in 0..regions.len() {
-            if opaque_and_visible(region) {
-                continue;
-            }
-            // A hidden or translucent descendant must keep its entire hole clear.
-            let mut ancestor = region as i32;
-            while ancestor >= 0 && !contains_transparency[ancestor as usize] {
-                contains_transparency[ancestor as usize] = true;
-                ancestor = regions[ancestor as usize].parent;
+        let exterior = regions.len();
+        let mut neighbors = vec![Vec::new(); regions.len()];
+        for (id, face) in regions.iter().enumerate() {
+            for edge in &face.edges {
+                let other = usize::try_from(edge[2]).unwrap_or(exterior);
+                neighbors[id].push(other);
+                if other != exterior { neighbors[other].push(id); }
             }
         }
+        for adjacent in &mut neighbors {
+            adjacent.sort_unstable();
+            adjacent.dedup();
+        }
+        let mut seen = vec![0usize; regions.len()];
+        let mut visit = 0;
+        let mut pending = Vec::new();
         for (region, paths) in holes.iter().enumerate() {
-            if !opaque_and_visible(region) {
+            if (layered && underneath[region]) || !opaque_and_visible(region) {
                 continue;
             }
             for path in paths {
                 let mut sums = [0_u64; 3];
-                let opaque = path.iter().all(|&(child, _)| {
+                // The faces on the rim need not be ancestors of every face
+                // inside it. Follow shared edges without crossing the enclosing paint.
+                visit += 1;
+                pending.clear();
+                for &(child, _) in path {
                     for (sum, channel) in sums.iter_mut().zip(regions[child].bgra) {
                         *sum += u64::from(channel);
                     }
-                    !contains_transparency[child]
-                });
-                if !opaque {
-                    continue;
+                    if seen[child] != visit {
+                        seen[child] = visit;
+                        pending.push(child);
+                    }
                 }
+                let mut enclosed = true;
+                while let Some(face) = pending.pop() {
+                    if !opaque_and_visible(face) || neighbors[face].contains(&exterior) {
+                        enclosed = false;
+                        break;
+                    }
+                    for &other in &neighbors[face] {
+                        if other != region && seen[other] != visit {
+                            seen[other] = visit;
+                            pending.push(other);
+                        }
+                    }
+                }
+                if !enclosed { continue; }
                 // The backing fills the inside of the hole. Use its boundary
                 // colors so it doesn't introduce the surrounding color there.
                 let count = path.len() as u64;
                 let [blue, green, red] = sums.map(|sum| ((sum + count / 2) / count) as u8);
                 let color = [blue, green, red, 255];
-                writer.begin_shape(&color, false)?;
+                let child = path[0].0;
+                if path.len() == regions[child].edges.len()
+                    && holes[child].is_empty()
+                    && path.iter().all(|&(id, _)| id == child)
+                    && writer.reuse_backing(child, &color)?
+                { continue; }
+                writer.begin_cutout_backing(&color)?;
                 emit_hole(writer, path)?;
                 writer.end_shape(&color, false)?;
             }
         }
     }
+    let mut depth = vec![0usize; if layered { regions.len() } else { 0 }];
+    let mut supports = vec![None; depth.len()];
+    for layer in active_layers {
+        supports[layer.region] = Some(&layer.support);
+        for &front in &layer.covers {
+            depth[front] = depth[front].max(depth[layer.region] + 1);
+        }
+    }
+    let mut order: Vec<_> = (0..depth.len()).collect();
+    order.sort_by_key(|&id| depth[id]);
+    let mut level = 0;
+    writer.begin_paints()?;
     for row in 0..regions.len() {
         if row & 3 == 0 {
             let phase = (row as f64 * 50.0 / regions.len() as f64 + 0.5).trunc() as i32;
@@ -298,17 +354,45 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
                 writer.progress(export_progress_percent(phase))?;
             }
         }
-        let (region, flag) = if shape_mode == 2 { color_order[row] } else { (row, 3) };
+        let (region, flag) = if shape_mode == 2 { color_order[row] }
+            else if layered { (order[row], 3) } else { (row, 3) };
+        if layered && depth[region] != level {
+            writer.next_paint_level()?;
+            level = depth[region];
+        }
         let shape = &regions[region];
         if !writer.accept_color(&shape.bgra) { continue; }
         if shape_mode == 2 && (flag == 0 || flag == 2) { writer.begin_group(&shape.bgra)?; }
         if is_output_region_visible(options.hidden_size, &options.hidden_words, region) {
-            let has_holes = shape_mode != 0 && !holes[region].is_empty();
-            writer.begin_shape(&shape.bgra, has_holes)?;
-            for (index, edge) in shape.edges.iter().enumerate() {
-                emit_edge(writer, region, edge, false, if index == 0 { START_OUTER } else { START_CONTINUE })?;
+            let support = layered.then(|| supports[region]).flatten();
+            let has_holes = support.is_none() && (shape_mode != 0 || layered) && !holes[region].is_empty();
+            writer.begin_region(region, &shape.bgra, has_holes)?;
+            match support {
+                Some(PaintSupport::Rectangle([x, y, right, bottom])) => {
+                    let corners = [(x,y),(right,y),(right,bottom),(x,bottom)].map(|(x,y)| FitNode {
+                        x: *x as f64, y: *y as f64, kind: 0, cubic: -1,
+                    });
+                    for i in 0..4 {
+                        writer.line(&corners[i], &corners[(i+1)%4], if i==0 { START_OUTER } else { START_CONTINUE })?;
+                    }
+                }
+                Some(PaintSupport::Joined { front }) => {
+                    let mut kind = START_OUTER;
+                    for (face, first, len) in joined_arcs(regions, region, *front).expect("validated layer union") {
+                        let edges = &regions[face].edges;
+                        for i in 0..len {
+                            emit_edge(writer, face, &edges[(first+i)%edges.len()], false, kind)?;
+                            kind = START_CONTINUE;
+                        }
+                    }
+                }
+                Some(PaintSupport::Outline) | None => {
+                    for (index, edge) in shape.edges.iter().enumerate() {
+                        emit_edge(writer, region, edge, false, if index == 0 { START_OUTER } else { START_CONTINUE })?;
+                    }
+                }
             }
-            if shape_mode != 0 {
+            if has_holes {
                 for path in &holes[region] {
                     emit_hole(writer, path)?;
                 }
@@ -368,9 +452,18 @@ fn dimension(value: i64) -> bool { value > 0 && value <= 0x7fffffff }
 fn identifier(value: i64, length: usize) -> bool { value >= 0 && (value as u64) < length as u64 }
 
 fn validate_fitted_geometry(geometry: &FittedGeometry, format: &str) -> Result<(), VectorOutputError> {
-    let FittedGeometry { nodes, regions, cubics, cubic_storage_slots } = geometry;
+    let FittedGeometry { nodes, regions, cubics, cubic_storage_slots, .. } = geometry;
     if nodes.is_empty() || regions.is_empty() || *cubic_storage_slots > 0x7fffffff {
         return fail(format!("{format} needs a completed fitted graph."));
+    }
+    if geometry.layers.as_ref().is_some_and(|layers| layers.iter().any(|l| l.region >= regions.len()
+        || l.covers.iter().any(|&id| id >= regions.len()) || match l.support {
+            PaintSupport::Rectangle([x,y,right,bottom]) => x >= right || y >= bottom,
+            PaintSupport::Outline => false,
+            PaintSupport::Joined { front } => front >= regions.len() || !l.covers.contains(&front)
+                || joined_arcs(regions,l.region,front).is_none(),
+        })) {
+        return fail(format!("{format} needs valid paint-layer bounds and region indices."));
     }
     if nodes.iter().any(|node| !node.x.is_finite() || !node.y.is_finite()) {
         return fail(format!("{format} needs finite node coordinates."));

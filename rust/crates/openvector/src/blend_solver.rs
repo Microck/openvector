@@ -1081,11 +1081,11 @@ mod gram_symmetry {
         // Wrong cell: the mirror write lands on the transposed index.
         let mut wrong = palette_gram(&colors, count);
         let mirrored = wrong[2 * count + 1];
-        wrong[1 * count + 2] = mirrored + 1.0;
+        wrong[count + 2] = mirrored + 1.0;
         assert_ne!(bits(&wrong), want, "a wrong mirror cell must be visible");
         // Wrong diagonal: the `0.01` added to an off-diagonal entry.
         let mut wrong = palette_gram(&colors, count);
-        wrong[0 * count + 1] += 0.01;
+        wrong[1] += 0.01;
         assert_ne!(bits(&wrong), want, "a stray diagonal term must be visible");
     }
 }

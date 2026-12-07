@@ -1,6 +1,6 @@
 //! Port of `src/contour-fitting.mjs`.
 use crate::contours::Geometry;
-use crate::fitting::{fit_contour_interval, partition_contour_interval_cached, FitNode, Point};
+use crate::fitting::{fit_contour_interval, interval_curve, mark_interval, partition_contour_interval_cached, FitNode, Point};
 use serde_json::Value;
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +40,14 @@ pub struct FitterSnapshot { pub cubic_storage_slots: usize, pub cubic_availabili
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FittedGeometry { pub cubic_storage_slots: usize, pub cubics: Vec<Cubic>, pub nodes: Vec<FitNode>, pub regions: Vec<FitRegion> }
+pub struct FittedGeometry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layers: Option<Vec<crate::paint_layers::PaintLayer>>,
+    pub cubic_storage_slots: usize,
+    pub cubics: Vec<Cubic>,
+    pub nodes: Vec<FitNode>,
+    pub regions: Vec<FitRegion>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FittingProgress { pub phase: i32, pub substep: i32, pub counter: i32, pub fraction: f64, pub percent: i32 }
@@ -91,14 +98,32 @@ fn select_intervals(fitter: &mut ContourFitter, p: &FittingParameters,
             let records = partition_contour_interval_cached(nodes, contour, start, end, p.stat_thresh_initial,
                 p.stat_thresh_final, p.max_iterations as i64, 0.5, &mut multiplier)?.records;
             let mut current = start;
-            for (i, record) in records.iter().enumerate() {
-                let next = if i + 1 < records.len() { records[i + 1].start } else { end - start + 1 };
+            let mut i = 0;
+            let mut line_run_end = 0;
+            while i < records.len() {
+                let record = &records[i];
+                let mut following = i + 1;
+                // Failed pairwise joins can leave a run of single edges that
+                // one curve fits. Test it once, without crossing an existing
+                // curve, the terminal keeper or a marked corner.
+                if record.count == 1 && i >= line_run_end {
+                    line_run_end = i;
+                    while line_run_end + 1 < records.len() && records[line_run_end].count == 1 {
+                        line_run_end += 1;
+                    }
+                    if line_run_end - i >= 4 && fit_contour_interval(nodes, contour,
+                        current, start + records[line_run_end].start, false).cost < p.stat_thresh_final {
+                        following = line_run_end;
+                    }
+                }
+                let next = if following < records.len() { records[following].start } else { end - start + 1 };
                 nodes[contour[(current % len) as usize]].kind = 5; current += 1;
                 for _ in record.start + 1..next {
                     let node = &mut nodes[contour[(current % len) as usize]]; current += 1;
                     node.kind = 1; node.cubic = slots as i32;
                 }
                 slots += 1;
+                i = following;
             }
             nodes[contour[(start % len) as usize]].kind = 4;
             nodes[contour[(end % len) as usize]].kind = 4;
@@ -108,7 +133,13 @@ fn select_intervals(fitter: &mut ContourFitter, p: &FittingParameters,
 }
 
 fn fit_intervals(nodes: &mut [FitNode], regions: &[FitRegion], curves: &mut [Option<Vec<Point>>]) {
-    for region in regions {
+    // Shared nodes are marked in traversal order. Each final slot then depends only on coordinates.
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut intervals = (curves.len() >= 256 && rayon::current_num_threads() > 1)
+        .then(|| vec![None; curves.len()]);
+    #[cfg(target_arch = "wasm32")]
+    let mut intervals: Option<Vec<Option<(usize, i64, i64)>>> = None;
+    for (region_id, region) in regions.iter().enumerate() {
         let contour = &region.contour; let len = contour.len() as i64;
         for sample in 0..contour.len() {
             if nodes[contour[sample]].kind != 1 { continue; }
@@ -116,8 +147,22 @@ fn fit_intervals(nodes: &mut [FitNode], regions: &[FitRegion], curves: &mut [Opt
             let start = marked_sample(nodes, contour, sample, -1, 1) as i64;
             let mut end = marked_sample(nodes, contour, sample, 1, 1) as i64;
             while end <= start { end += len; }
-            curves[cubic] = Some(fit_contour_interval(nodes, contour, start, end, true).curve);
+            mark_interval(nodes, contour, start, end);
+            if let Some(slots) = &mut intervals {
+                slots[cubic] = Some((region_id, start, end));
+            } else {
+                curves[cubic] = Some(interval_curve(nodes, contour, start, end).curve);
+            }
         }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(intervals) = intervals {
+        use rayon::prelude::*;
+        curves.par_iter_mut().zip(intervals).with_min_len(64).for_each(|(curve, interval)| {
+            if let Some((region, start, end)) = interval {
+                *curve = Some(interval_curve(nodes, &regions[region].contour, start, end).curve);
+            }
+        });
     }
 }
 
@@ -264,7 +309,7 @@ impl ContourFitter {
         let snap = self.snapshot();
         let mut referenced = std::collections::HashSet::new();
         for r in &snap.regions { for e in &r.edges { if e[1] != 0 { referenced.insert(e[0] as usize); } } }
-        Ok(FittedGeometry { cubic_storage_slots: snap.cubic_storage_slots,
+        Ok(FittedGeometry { layers: None, cubic_storage_slots: snap.cubic_storage_slots,
             cubics: snap.cubics.into_iter().filter(|c| referenced.contains(&c.index)).collect(), nodes: snap.nodes, regions: snap.regions })
     }
 }

@@ -106,7 +106,7 @@ fn dxf_all_65934_native_files() {
                     let id = frame["geometry"].as_u64().unwrap() as usize; let ids = hidden(&shapes[id], &frame);
                     let input = input(&shapes[id], &frame, &geometries[id], &ids);
                     let mode = [DxfCurveMode::Splines, DxfCurveMode::SparseLines, DxfCurveMode::DenseLines][frame["curveMode"].as_u64().unwrap() as usize];
-                    let actual = export_dxf(&input, &palettes[id], mode).unwrap(); assert_bytes(actual.as_bytes(), frame["expected"].as_str().unwrap().as_bytes(), "dxf", count); count += 1;
+                    let actual = export_dxf(&input, &palettes[id], mode).unwrap(); common::assert_captured_dxf(actual.as_bytes(), frame["expected"].as_str().unwrap().as_bytes(), &format!("DXF {count}")); count += 1;
                 }
                 kind => panic!("unexpected {kind}"),
             }

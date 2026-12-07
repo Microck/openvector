@@ -359,7 +359,7 @@ mod large_automatic {
             frame["processed"]["selectedPaletteArgbBits"].as_str().unwrap());
         let c = &automatic.state.classification;
         assert_eq!(json!([c.category, c.quality, c.palette_mode, c.color_count]), frame["processed"]["documentClassification"]);
-        compare_document_state(&automatic.state, expected, &rows[0]["parameters"]);
+        editor_support::compare_reviewed_state(id, &automatic.state, expected, &rows[0]["parameters"]);
     }
     #[test] fn default_sizing_3600x2400() { compare("large-automatic-default-sizing", true); }
     #[test] fn full_size_3600x2400() { compare("large-automatic-full-size", false); }

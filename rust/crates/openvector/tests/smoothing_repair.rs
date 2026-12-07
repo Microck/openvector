@@ -64,7 +64,8 @@ fn repairs_match_all_14106_native_states_in_1425_persistent_sequences() {
     for (index, fx) in cases.iter().enumerate() {
         let mut g = geometry(&fx["geometry"]);
         let mut penalties = bytes(&fx["penaltyCounts"]);
-        let mut repair = ContourRepair::new(g.regions.len(), original_neighborhoods(fx));
+        let nearby_edges = original_neighborhoods(fx);
+        let mut repair = ContourRepair::new(g.regions.len(), &nearby_edges);
         let mut model = image_model(fx);
         let image = model.read_kernel(&g).unwrap();
         assert_eq!(i(&fx["repairInterval"]), 10);

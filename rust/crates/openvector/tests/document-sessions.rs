@@ -33,7 +33,7 @@ fn parameters(actual: &Value, expected: &Value, registry: &Value) {
         assert_eq!(encoded,hex(expected[name].as_str().unwrap()),"{name} parameter bits");
     }
 }
-fn compare_retained(state: &DocumentSnapshot, native: &Value, registry: &Value, action: usize, classified: bool) {
+fn compare_retained(state: &DocumentSnapshot, native: &Value, registry: &Value, action: usize, classified: bool, label: &str) {
     compare_settings(&state.settings,native["settingsBits"].as_str().unwrap(),native["committedPaletteArgbBits"].as_str().unwrap());
     compare_json(&json!([state.status,state.progress,state.cancelled,state.processed,state.random_state]),&json!([native["status"],native["progress"],native["cancelled"],native["processed"],native["randomState"]]),"document status");
     assert_eq!(state.stage_keys.palette,native["cacheKey"].as_str().unwrap());
@@ -71,7 +71,13 @@ fn compare_retained(state: &DocumentSnapshot, native: &Value, registry: &Value, 
         assert_eq!(json!(s.border_counts),e["borderCounts"]);assert_eq!(json!(s.penalty_counts),e["penaltyCounts"]);
         let refs:Vec<f32>=e["referencePositions"].as_array().unwrap().iter().map(|v|v.as_f64().unwrap() as f32).collect();assert_eq!(bytes32(&s.reference_positions),bytes32(&refs));
         if if classified { native["fittingPresent"]==true } else { action==3 } {
-            compare_json(&snapshot["fitting"]["geometry"],&native["fittedGeometry"],"fitted geometry");
+            let fit = &snapshot["fitting"]["geometry"];
+            let captured = &native["fittedGeometry"];
+            if classified {
+                editor_support::compare_reviewed_geometry("document-classification/retained-fit", label, fit, captured);
+            } else {
+                compare_json(fit, captured, "fitted geometry");
+            }
             compare_json(&snapshot["fitting"]["outputChains"],&native["outputChains"],"assembled chains");
         }
     }
@@ -102,7 +108,7 @@ fn retained(corpus: &str, expected_counts: (usize,usize,usize,usize)) {
             controls.as_object_mut().unwrap().extend(step.as_object().unwrap().clone());
             controls["palette"]=Value::Array(step["palette"].as_array().unwrap().iter().flat_map(|p|p.as_array().unwrap().iter().cloned()).collect());
             if classified {controls["extension"]=frame["extension"].clone()}
-            let controls_before=controls.clone();let label=format!("{id}/{}",step["id"]);
+            let controls_before=controls.clone();let label=format!("{id}/{}",step["id"].as_str().unwrap());
             if action==1 {if captured["needsWork"]==true{counts.2+=1}else{counts.3+=1}}
             attempt(&mut failures,&label,|| {
                 let mut state=if controller {
@@ -126,7 +132,7 @@ fn retained(corpus: &str, expected_counts: (usize,usize,usize,usize)) {
                     task.state
                 }else{match action{0=>document.analyze(&controls,None),1=>document.segment(&controls,None),2=>document.smooth(&controls,None),3=>document.fit(&controls,None),_=>unreachable!()}.unwrap()};
                 if (1..=3).contains(&action) {let keys=[&state.stage_keys.segmentation,&state.stage_keys.smoothing,&state.stage_keys.fitting];assert_eq!(previous[action-1]!=*keys[action-1],captured["needsWork"].as_bool().unwrap());}
-                compare_retained(&state,native,&rows[0]["parameters"],action,classified);
+                compare_retained(&state,native,&rows[0]["parameters"],action,classified,&label);
                 assert_eq!(state.original.bgra,common::b64(frame["originalBgra"].as_str().unwrap()));assert_eq!(bgra,before);assert_eq!(controls,controls_before);
                 if counts.0==0 && step["id"]=="flexible-initial" {for invalid in [json!({"complexity":0}),json!({"minimumPixels":-1}),json!({"paletteMode":1,"palette":[]}),json!({"background":[0,0,null,1]}),json!({"palette":[0,null,0,1]})] {let mut input=controls.clone();input.as_object_mut().unwrap().extend(invalid.as_object().unwrap().clone());assert!(document.segment(&input,None).is_err());compare_json(&document.snapshot().to_json(),&state.to_json(),"invalid edit preserves state");}}
                 let owned=document.snapshot().to_json();damage_snapshot(&mut state);compare_json(&document.snapshot().to_json(),&owned,"snapshot ownership");
@@ -159,7 +165,7 @@ fn automatic_session(index: usize) {
     }
     let mut loaded=false;let mut extension=String::new();let mut digest=String::new();let mut failures=Vec::new();
     for (i,step) in frame["steps"].as_array().unwrap().iter().enumerate() {
-        let label=format!("{}/step {i}",frame["id"]);
+        let label=format!("{}/step {i}",frame["id"].as_str().unwrap());
         if step["action"]=="load" {
             let name=step["source"].as_str().unwrap();let encoded=common::b64(frame["inputs"][name].as_str().unwrap());
             digest=format!("{:x}",Sha256::digest(&encoded));extension=load_encoded(&mut document,&encoded,name);
@@ -183,7 +189,7 @@ fn automatic_session(index: usize) {
                 assert_eq!(digest,e["encodedFileSha256"].as_str().unwrap());compare_settings(&result.settings,bits,e["selectedPaletteArgbBits"].as_str().unwrap());
                 assert_eq!((selected,palette_count,recommendation),(i32_at(bits,8),i32_at(bits,56),i32_at(bits,88)));
                 assert_eq!(classification(&result.state),e["documentClassification"]);let c=&result.state.classification;assert_eq!(json!([c.category,c.quality,c.palette_mode]),e["recommendedControls"]);assert_eq!(e["controllerCompletion"],json!([0,0,2,12]));
-                assert_eq!(e["parameters"].as_object().unwrap().len(),100);editor_support::compare_document_state(&result.state,&e["state"],&e["parameters"]);
+                assert_eq!(e["parameters"].as_object().unwrap().len(),100);editor_support::compare_reviewed_state(&label,&result.state,&e["state"],&e["parameters"]);
                 let before=document.snapshot().to_json();result.settings.palette.fill(f32::NAN);damage_snapshot(&mut result.state);compare_json(&document.snapshot().to_json(),&before,"automatic ownership");
             });
         }
@@ -206,7 +212,10 @@ fn batch_session(index: usize) {
             result=Some(document.run_batch_image_with_observers(&controls,None,Some(&mut observe)).unwrap());let state=&result.as_ref().unwrap().state;
             assert_eq!(json!(stages),frame["expectedStages"]);assert_eq!(state.progress,100);
             let mut input=openvector::vector_output::VectorOutputInput::new(&state.fitting.as_ref().unwrap().geometry,state.original.width as i64,state.original.height as i64);input.layout=openvector::export_options::Layout::GroupedCutouts;
-            assert_eq!(openvector::svg::export_svg(&input).unwrap(),source["expectedSvg"].as_str().unwrap());
+            let svg=openvector::svg::export_svg(&input).unwrap();
+            editor_support::reviewed_references::compare_bytes(frame["id"].as_str().unwrap(), name, svg.as_bytes(), |actual| {
+                assert_eq!(actual, source["expectedSvg"].as_str().unwrap().as_bytes());
+            });
         });
     }
     attempt(&mut failures,"final batch state",||{
@@ -214,7 +223,7 @@ fn batch_session(index: usize) {
         compare_settings(&actual.settings,e["controls"]["selectedSettingsBits"].as_str().unwrap(),e["selectedPaletteArgbBits"].as_str().unwrap());
         assert_eq!(actual.palette_count,if frame["expectedStages"].as_array().unwrap().contains(&json!("palette")){Some(e["selectedPaletteArgbBits"].as_str().unwrap().len()/32)}else{None});
         let c=classification(&actual.state);for (i,field) in e["controls"]["documentClassification"].as_array().unwrap().iter().enumerate(){assert_eq!(&c[i],field);}
-        editor_support::compare_document_computation(&actual.state,&e["state"],&rows[0]["parameters"]);
+        editor_support::compare_reviewed_computation(frame["id"].as_str().unwrap(),&actual.state,&e["state"],&rows[0]["parameters"]);
     });finish(failures);
 }
 macro_rules! batch_tests {($($name:ident:$index:expr),* $(,)?)=>{$(#[test] fn $name(){batch_session($index);})*};}
@@ -281,7 +290,8 @@ fn automatic_validation_and_owned_observations() {
     assert_eq!((result.palette_count,result.source_alpha_type,result.recommended_background_mode),(baseline.palette_count,baseline.source_alpha_type,baseline.recommended_background_mode));
     assert!(!result.settings.advanced);let e=&clean["steps"].as_array().unwrap().iter().find(|s|s["action"]=="auto").unwrap()["expected"];
     assert_eq!(result.palette_count,Some(i32_at(e["selectedSettingsBits"].as_str().unwrap(),8) as usize));
-    compare_json(&result.state.fitting.as_ref().unwrap().geometry.to_json(),&e["state"]["fittedGeometry"],"clean native fit");assert_eq!(json!(result.state.random_state),e["state"]["randomState"]);
+    editor_support::compare_reviewed_geometry("clean-observer", "fittedGeometry",
+        &result.state.fitting.as_ref().unwrap().geometry.to_json(), &e["state"]["fittedGeometry"]);assert_eq!(json!(result.state.random_state),e["state"]["randomState"]);
     result.settings.palette.fill(0.0);result.state.original.bgra.fill(0);assert_ne!(document.snapshot().original.bgra,result.state.original.bgra);
 }
 
@@ -300,13 +310,47 @@ fn batch_validation_export_and_source_alpha_replacement() {
         let saved=openvector::vector_file::write_vector_file(&filename,&openvector::vector_file::VectorFileInput::new(input),&mut |percent|progress(percent).map_err(openvector::vector_output::VectorOutputError)).map_err(|error|error.to_string())?;
         assert_eq!(saved.status,0);Ok(0)
     }).unwrap();
-    assert_eq!(std::fs::read(&filename).unwrap(),source["expectedSvg"].as_str().unwrap().as_bytes());
+    editor_support::reviewed_references::compare_bytes("validated-batch-export", "svg", &std::fs::read(&filename).unwrap(), |actual| {
+        assert_eq!(actual, source["expectedSvg"].as_str().unwrap().as_bytes());
+    });
     assert_eq!(exported.progress,6);let committed=document.snapshot().to_json();damage_snapshot(&mut exported);compare_json(&document.snapshot().to_json(),&committed,"export snapshot ownership");
     let frame=rows.iter().find(|r|r["id"]=="alpha-auto-background").unwrap();let source=&frame["sources"][0];
     let mut document=CoreSession::default().create_document();let extension=load_encoded(&mut document,&common::b64(source["bytes"].as_str().unwrap()),source["name"].as_str().unwrap());
     let mut controls=frame["controls"].clone();controls["extension"]=json!(extension);
-    let actual=document.run_batch_image(&controls).unwrap();editor_support::compare_document_computation(&actual.state,&frame["expectedDocument"]["state"],&rows[0]["parameters"]);assert_eq!(actual.source_alpha_type,2);assert_eq!(actual.settings.background_mode,0);
+    let actual=document.run_batch_image(&controls).unwrap();editor_support::compare_reviewed_computation(frame["id"].as_str().unwrap(),&actual.state,&frame["expectedDocument"]["state"],&rows[0]["parameters"]);assert_eq!(actual.source_alpha_type,2);assert_eq!(actual.settings.background_mode,0);
     let decoded=openvector::image_input::decode_image(&common::b64(source["bytes"].as_str().unwrap())).unwrap();let mut bgra=decoded.bgra;for pixel in bgra.chunks_exact_mut(4){pixel[3]=255}
     let filename=openvector::image_input::resolve_image_filename(source["name"].as_str().unwrap());document.set_source(decoded.width,decoded.height,&bgra,decoded.has_alpha,filename.shadow_control as f64).unwrap();
     assert_eq!(document.run_batch_image(&controls).unwrap().source_alpha_type,0);
+}
+
+#[test]
+fn automatic_preserves_pixel_aligned_edges_between_detected_corners() {
+    let mut pixels = vec![255; 16 * 16 * 4];
+    for y in 4..12 {
+        for x in 4..12 {
+            let offset = 4 * (y * 16 + x);
+            pixels[offset..offset + 3].fill(0);
+        }
+    }
+    let mut document = CoreSession::default().create_document();
+    let filename = openvector::image_input::resolve_image_filename("square.bmp");
+    document.set_source(16, 16, &pixels, false, f64::from(filename.shadow_control)).unwrap();
+    let mut controls = editor_support::clean_startup_profile();
+    controls["extension"] = json!(filename.extension);
+    let result = document.run_automatic(&controls).unwrap();
+    let fitted = &result.state.fitting.unwrap().geometry;
+    let mut sides = std::collections::BTreeSet::new();
+    for cubic in &fitted.cubics {
+        let points = &cubic.points;
+        for axis in 0..2 {
+            let value = points[axis];
+            // Endpoints land on the grid; fitted handles must stay on the same line at SVG precision.
+            if [4.0, 12.0].contains(&value) && points[6 + axis] == value
+                && points.as_chunks::<2>().0.iter().all(|p| (100.0 * p[axis]).round() == 100.0 * value)
+            {
+                sides.insert((axis, value as i32));
+            }
+        }
+    }
+    assert_eq!(sides, [(0, 4), (0, 12), (1, 4), (1, 12)].into());
 }

@@ -45,11 +45,11 @@ pub fn enhance_prepared_image(width: usize, height: usize, bgra: &[u8]) -> Owned
     for y in 0..height as i64 {
         for x in 0..width as i64 {
             let center = (y as usize * width + x as usize) * 4;
-            let blue = bgra[center] as f64;
-            let green = bgra[center + 1] as f64;
-            let red = bgra[center + 2] as f64;
-            let opacity = (255 - bgra[center + 3]) as f64;
-            let mut sums = [0.0f32; 4];
+            let blue = bgra[center] as i32;
+            let green = bgra[center + 1] as i32;
+            let red = bgra[center + 2] as i32;
+            let opacity = (255 - bgra[center + 3]) as i32;
+            let mut sums = [0u32; 4];
             let (mut count, mut tap) = (0u32, 0usize);
             for dy in -2..=2i64 {
                 let row = (height as i64 - 1).min((y + dy).max(0)) as usize;
@@ -58,25 +58,28 @@ pub fn enhance_prepared_image(width: usize, height: usize, bgra: &[u8]) -> Owned
                     let neighbor = (row * width + column) * 4;
                     let weight = ENHANCE_WEIGHTS[tap];
                     tap += 1;
-                    let neighbor_blue = bgra[neighbor] as f64;
-                    let neighbor_green = bgra[neighbor + 1] as f64;
-                    let neighbor_red = bgra[neighbor + 2] as f64;
-                    let neighbor_opacity = (255 - bgra[neighbor + 3]) as f64;
+                    let neighbor_blue = bgra[neighbor] as i32;
+                    let neighbor_green = bgra[neighbor + 1] as i32;
+                    let neighbor_red = bgra[neighbor + 2] as i32;
+                    let neighbor_opacity = (255 - bgra[neighbor + 3]) as i32;
                     let dr = red - neighbor_red;
                     let dg = green - neighbor_green;
                     let db = blue - neighbor_blue;
                     let dopacity = opacity - neighbor_opacity;
-                    // Native x87 double operation order at the strict cutoff.
-                    let mut distance = (((red + neighbor_red) * 0.5 + 512.0) * dr) * dr * BYTE_RECIPROCAL;
-                    distance += dg * dg * 4.0;
-                    distance += ((767.0 - (blue + neighbor_blue) * 0.5) * db) * db * BYTE_RECIPROCAL;
-                    distance += ((767.0 - (opacity + neighbor_opacity) * 0.5) * dopacity) * dopacity * BYTE_RECIPROCAL;
-                    if distance < 2601.0 {
-                        let w = weight as f64;
-                        sums[0] = (sums[0] as f64 + neighbor_blue * w) as f32;
-                        sums[1] = (sums[1] as f64 + neighbor_green * w) as f32;
-                        sums[2] = (sums[2] as f64 + neighbor_red * w) as f32;
-                        sums[3] = (sums[3] as f64 + neighbor_opacity * w) as f32;
+                    // In units of 1/510 the Q8 distance is an integer. Only
+                    // exact equality can round across the original strict cutoff.
+                    let r = (1024 + red + neighbor_red) * dr * dr;
+                    let g = dg * dg * 4;
+                    let b = (1534 - blue - neighbor_blue) * db * db;
+                    let o = (1534 - opacity - neighbor_opacity) * dopacity * dopacity;
+                    let distance = r + 510 * g + b + o;
+                    if distance < 510 * 2601 || (distance == 510 * 2601 &&
+                        ((r as f64 * (0.5 * BYTE_RECIPROCAL) + g as f64)
+                         + b as f64 * (0.5 * BYTE_RECIPROCAL)) + o as f64 * (0.5 * BYTE_RECIPROCAL) < 2601.) {
+                        sums[0] += neighbor_blue as u32 * weight;
+                        sums[1] += neighbor_green as u32 * weight;
+                        sums[2] += neighbor_red as u32 * weight;
+                        sums[3] += neighbor_opacity as u32 * weight;
                         count += weight;
                     }
                 }

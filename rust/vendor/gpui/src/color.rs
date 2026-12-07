@@ -747,6 +747,8 @@ pub(crate) enum BackgroundTag {
     LinearGradient = 1,
     PatternSlash = 2,
     Checkerboard = 3,
+    RadialGradient = 4,
+    ThreeStopLinearGradient = 5,
 }
 
 /// A color space for color interpolation.
@@ -773,17 +775,18 @@ impl Display for ColorSpace {
     }
 }
 
-/// A background color, which can be either a solid color or a linear gradient.
+/// A solid, gradient, or patterned background.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[repr(C)]
 pub struct Background {
     pub(crate) tag: BackgroundTag,
     pub(crate) color_space: ColorSpace,
     pub(crate) solid: Hsla,
-    pub(crate) gradient_angle_or_pattern_height: f32,
+    pub(crate) gradient_parameter: f32,
     pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    /// Radial center Y, or the middle stop fraction of a three-stop linear gradient.
+    #[serde(default)]
+    gradient_auxiliary: f32,
 }
 
 impl std::fmt::Debug for Background {
@@ -793,17 +796,19 @@ impl std::fmt::Debug for Background {
             BackgroundTag::LinearGradient => write!(
                 f,
                 "LinearGradient({}, {:?}, {:?})",
-                self.gradient_angle_or_pattern_height, self.colors[0], self.colors[1]
+                self.gradient_parameter, self.colors[0], self.colors[1]
             ),
+            BackgroundTag::ThreeStopLinearGradient => write!(f, "ThreeStopLinearGradient({}, {:?}, {:?}, {:?})", self.gradient_parameter, self.colors, self.gradient_auxiliary, self.solid),
+            BackgroundTag::RadialGradient => write!(f, "RadialGradient({}, {}, {:?})", self.gradient_parameter,self.gradient_auxiliary,self.colors),
             BackgroundTag::PatternSlash => write!(
                 f,
                 "PatternSlash({:?}, {})",
-                self.solid, self.gradient_angle_or_pattern_height
+                self.solid, self.gradient_parameter
             ),
             BackgroundTag::Checkerboard => write!(
                 f,
                 "Checkerboard({:?}, {})",
-                self.solid, self.gradient_angle_or_pattern_height
+                self.solid, self.gradient_parameter
             ),
         }
     }
@@ -816,9 +821,9 @@ impl Default for Background {
             tag: BackgroundTag::Solid,
             solid: Hsla::default(),
             color_space: ColorSpace::default(),
-            gradient_angle_or_pattern_height: 0.0,
+            gradient_parameter: 0.0,
             colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            gradient_auxiliary: 0.,
         }
     }
 }
@@ -832,7 +837,7 @@ pub fn pattern_slash(color: impl Into<Hsla>, width: f32, interval: f32) -> Backg
     Background {
         tag: BackgroundTag::PatternSlash,
         solid: color.into(),
-        gradient_angle_or_pattern_height: height,
+        gradient_parameter: height,
         ..Default::default()
     }
 }
@@ -842,7 +847,7 @@ pub fn checkerboard(color: impl Into<Hsla>, size: f32) -> Background {
     Background {
         tag: BackgroundTag::Checkerboard,
         solid: color.into(),
-        gradient_angle_or_pattern_height: size,
+        gradient_parameter: size,
         ..Default::default()
     }
 }
@@ -869,8 +874,20 @@ pub fn linear_gradient(
 ) -> Background {
     Background {
         tag: BackgroundTag::LinearGradient,
-        gradient_angle_or_pattern_height: angle,
+        gradient_parameter: angle,
         colors: [from.into(), to.into()],
+        ..Default::default()
+    }
+}
+
+/// Circular gradient centered at a fraction of the clipped bounds. Stop radii
+/// are fractions of the bounds' width, including on non-square paths.
+pub fn radial_gradient(center: [f32; 2], stops: [LinearColorStop; 2]) -> Background {
+    Background {
+        tag: BackgroundTag::RadialGradient,
+        gradient_parameter: center[0],
+        gradient_auxiliary: center[1],
+        colors: stops,
         ..Default::default()
     }
 }
@@ -917,6 +934,16 @@ impl Background {
         }
     }
 
+    /// Add an interior color stop to a linear gradient. Position is relative
+    /// to the two endpoints, which may extend beyond the visible bounds.
+    pub fn with_middle_stop(mut self, color: impl Into<Hsla>, position: f32) -> Self {
+        assert!(self.tag == BackgroundTag::LinearGradient && position > 0. && position < 1.);
+        self.tag = BackgroundTag::ThreeStopLinearGradient;
+        self.solid = color.into();
+        self.gradient_auxiliary = position;
+        self
+    }
+
     /// Use specified color space for color interpolation.
     ///
     /// <https://developer.mozilla.org/en-US/docs/Web/CSS/color-interpolation-method>
@@ -940,7 +967,8 @@ impl Background {
     pub fn is_transparent(&self) -> bool {
         match self.tag {
             BackgroundTag::Solid => self.solid.is_transparent(),
-            BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
+            BackgroundTag::ThreeStopLinearGradient => self.solid.is_transparent() && self.colors.iter().all(|c| c.color.is_transparent()),
+            BackgroundTag::LinearGradient | BackgroundTag::RadialGradient => self.colors.iter().all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),
         }

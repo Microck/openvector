@@ -151,8 +151,7 @@ impl ImageDocument {
     pub fn set_source(&mut self, encoded: Buffer, filename: String) -> Result<()> {
         let image = openvector::image_input::decode_image(&encoded).map_err(engine_error)?;
         let name = openvector::image_input::resolve_image_filename(&filename);
-        self.inner.set_source(image.width, image.height, &image.bgra, image.has_alpha,
-            f64::from(name.shadow_control)).map_err(engine_error)
+        self.inner.set_decoded_source(&image, f64::from(name.shadow_control)).map_err(engine_error)
     }
 
     #[napi]
@@ -341,7 +340,7 @@ impl ImageDocument {
 
     #[napi]
     pub fn export_bitmap(&mut self, format: String, scale: Option<f64>, flatten: Option<bool>) -> Result<Buffer, String> {
-        use openvector::bitmap_export::{BitmapExportError, BitmapExportInput, BitmapExportOptions, export_bitmap};
+        use openvector::bitmap_export::{BitmapExportError, BitmapExportInput, BitmapExportOptions, export_bitmap_painted};
         let error = |error: BitmapExportError| napi::Error::new(
             error.code().unwrap_or("GenericFailure").to_owned(), error.to_string());
         let format = format.parse().map_err(error)?;
@@ -349,13 +348,14 @@ impl ImageDocument {
         let background = self.inner.background_state();
         let hidden_regions: Vec<i64> = background.hidden_regions.iter().map(|&region| region as i64).collect();
         let state = self.inner.state();
+        let geometry = self.inner.presentation_geometry();
         let input = BitmapExportInput {
-            geometry: state.fitting.as_ref().filter(|fitting| fitting.complete).map(|fitting| &fitting.geometry),
+            geometry: geometry.as_deref(),
             width: state.original.width as i64, height: state.original.height as i64,
             source_alpha_type, background_mode: state.settings.background_mode,
             background_undo_count: background.undo.len(), hidden_regions: &hidden_regions,
         };
-        export_bitmap(&input, &BitmapExportOptions { format, scale: scale.unwrap_or(1.0), flatten: flatten.unwrap_or(false) })
+        export_bitmap_painted(&input, state.fitting.as_ref().filter(|fitting| fitting.complete).map(|fitting| &fitting.paints), &BitmapExportOptions { format, scale: scale.unwrap_or(1.0), flatten: flatten.unwrap_or(false) })
             .map(Buffer::from).map_err(error)
     }
 

@@ -78,7 +78,20 @@ fn run_native_command_workflow(id:&str) {
     let metadata=&ROWS[0];
     let workflow=ROWS[1..].iter().find(|row|row["id"]==id).expect("declared native workflow");
     let (mut document,automatic)=automatic_document(&workflow["input"]);
-    compare_editor(&document.begin_editing().unwrap(),&workflow["expectedFrames"][0],id);
+    let mut frames=workflow["expectedFrames"].as_array().unwrap().clone();
+    if id=="zap-blended" {
+        // The capture used a white matte. The zap and its history never touch
+        // the transparent border of the decoded source.
+        let source=&automatic.state.original.bgra;
+        for frame in &mut frames {
+            let mut expected=hex(frame["bgra"].as_str().unwrap());
+            for (pixel,original) in expected.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+                if original[3]==0 { pixel.fill(0); }
+            }
+            frame["bgra"]=json!(expected.iter().map(|b|format!("{b:02x}")).collect::<String>());
+        }
+    }
+    compare_editor(&document.begin_editing().unwrap(),&frames[0],id);
     let mut completed=0;
     for(index,action)in workflow["actions"].as_array().unwrap().iter().enumerate() {
         let editor=match action["action"].as_i64().unwrap() {
@@ -90,13 +103,19 @@ fn run_native_command_workflow(id:&str) {
                 let state=document.finish_editing(&Value::Object(automatic.settings.to_json()),None)
                     .unwrap_or_else(|error|panic!("{id}/{index} finish editing: {error}"));
                 if id=="alpha-premultiplied"{assert_completed_edited_fit(&state,&document.editing_state().unwrap());}
-                else{compare_document_state(&state,&workflow["expectedCompleted"][completed]["state"],&metadata["parameters"]);}
+                else{
+                    if id=="zap-blended" {
+                        compare_editor(&document.editing_state().unwrap(), &frames[index+1], id);
+                        let svg=document.export_svg(&Default::default()).unwrap();
+                        editor_support::reviewed_references::compare_bytes(id,"edited.svg",svg.as_bytes(), |_|panic!("missing reviewed zap SVG"));
+                    }
+                    editor_support::compare_reviewed_state(&format!("edit-{id}-{index}"), &state, &workflow["expectedCompleted"][completed]["state"], &metadata["parameters"]);}
                 completed+=1;
                 document.begin_editing().unwrap()
             },
             other=>panic!("unknown action {other}")
         };
-        compare_editor(&editor,&workflow["expectedFrames"][index+1],&format!("{id}/{index}"));
+        compare_editor(&editor,&frames[index+1],&format!("{id}/{index}"));
         compare_json(&json!([editor.width,editor.height]),
             &Value::Array(workflow["expectedFrames"][index+1]["header"].as_array().unwrap()[3..5].to_vec()),
             "editor dimensions");
@@ -283,7 +302,7 @@ fn native_alpha_edit_stable_properties_before_refit(){
     assert_eq!(workflow["input"]["sha256"],stable["inputSha256"]);
     assert_eq!(stable["nativeResponseSha256"].as_array().unwrap().len(),3);
     let (mut document,automatic)=automatic_document(&workflow["input"]);
-    compare_document_state(&automatic.state,&workflow["expectedAutomatic"]["state"],&rows[0]["parameters"]);
+    editor_support::compare_reviewed_state("alpha-before-refit", &automatic.state, &workflow["expectedAutomatic"]["state"], &rows[0]["parameters"]);
     assert_eq!(automatic.state.original.bgra,hex(stable["originalBgra"].as_str().unwrap()),"loaded original pixels");
     compare_editor(&document.begin_editing().unwrap(),&workflow["expectedFrames"][0],"alpha initial");
 

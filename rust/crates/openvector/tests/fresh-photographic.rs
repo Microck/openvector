@@ -57,11 +57,7 @@ fn compare_automatic(slug: &str) {
     assert_eq!(automatic.recommended_background_mode, selected_i32(88), "{slug}: background recommendation");
     // Includes pixels, settings, all 100 typed parameters, candidate palettes and
     // scores, segmentation, contours, smoothing, fitted geometry and output chains.
-    editor_support::compare_document_state(
-        &automatic.state,
-        &expected["state"],
-        &references()[0]["parameters"],
-    );
+    editor_support::compare_reviewed_state(row["id"].as_str().unwrap(), &automatic.state, &expected["state"], &references()[0]["parameters"]);
 }
 
 fn compare_single_image_svg(slug: &str) {
