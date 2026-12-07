@@ -54,7 +54,7 @@ fn args() -> Args {
 }
 
 fn mosaic(source: &FittedGeometry, width: i64, height: i64, tiles: usize) -> FittedGeometry {
-    let mut result = FittedGeometry { cubic_storage_slots: 0, cubics: Vec::new(), nodes: Vec::new(), regions: Vec::new() };
+    let mut result = FittedGeometry { layers: None, cubic_storage_slots: 0, cubics: Vec::new(), nodes: Vec::new(), regions: Vec::new() };
     for row in 0..tiles {
         for column in 0..tiles {
             let (dx, dy) = ((column as i64 * width) as f64, (row as i64 * height) as f64);

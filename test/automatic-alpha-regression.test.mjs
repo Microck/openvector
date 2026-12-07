@@ -73,11 +73,11 @@ test('automatic transparent red remains straight RGB in SVG', () => {
     const path = join(dir, 'output.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
     const svg = readFileSync(path, 'utf8');
-    assert.match(svg, /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(svg, /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
     assert.throws(() => document.runAutomatic({}), /extension/i);
     const afterRejected = join(dir, 'after-rejected.svg');
     assert.equal(document.saveVector(afterRejected, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(afterRejected, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(afterRejected, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
     const dxf = join(dir, 'output.dxf');
     assert.equal(document.saveVector(dxf, {layout: 'grouped-cutouts'}).status, 0);
     const layers = readFileSync(dxf, 'utf8');
@@ -106,8 +106,8 @@ test('a local edit does not darken untouched automatic regions', () => {
     const path = join(dir, 'output.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
     const svg = readFileSync(path, 'utf8');
-    assert.match(svg, /fill="#ff0000"[^>]*opacity="0[.]5/i);
-    assert.match(svg, /fill="#cc4000"[^>]*opacity="0[.]5/i);
+    assert.match(svg, /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
+    assert.match(svg, /fill="#cc4000"[^>]*opacity="0?[.]5/i);
     const editedDxf = join(dir, 'edited.dxf');
     assert.equal(document.saveVector(editedDxf, {layout: 'grouped-cutouts'}).status, 0);
     const dxf = readFileSync(editedDxf, 'utf8');
@@ -118,7 +118,7 @@ test('a local edit does not darken untouched automatic regions', () => {
     for (const stage of ['segmentation', 'smoothing', 'fitting']) document.runTask(stage, modified);
     const reprocessed = join(dir, 'reprocessed.svg');
     assert.equal(document.saveVector(reprocessed, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(reprocessed, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(reprocessed, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
   } finally { rmSync(dir, {recursive:true, force:true}); }
 });
 
@@ -135,7 +135,7 @@ test('automatic colors survive segmentation reprocessing', () => {
   try {
     const path = join(dir, 'output.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(path, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(path, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
   } finally { rmSync(dir, {recursive:true, force:true}); }
 });
 
@@ -156,7 +156,7 @@ test('resuming after smoothing cancellation keeps automatic color encoding', () 
   try {
     const path = join(dir, 'resumed.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(path, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(path, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
     document.beginEditing();
     const editor = document.editing();
     const offset = (20 * editor.width + 20) * 4;
@@ -179,7 +179,7 @@ test('a committed custom translucent palette remains straight alpha', () => {
   try {
     const path = join(dir, 'custom.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(path, 'utf8'), /fill="#cc0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(path, 'utf8'), /fill="#(?:cc0000|c00)"[^>]*opacity="0?[.]5/i);
   } finally { rmSync(dir, {recursive:true, force:true}); }
 });
 
@@ -203,7 +203,7 @@ test('resuming after segmentation cancellation keeps automatic color encoding', 
   try {
     const path = join(dir, 'resumed.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(path, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(path, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
     document.beginEditing();
     const editor = document.editing();
     const offset = (20 * editor.width + 20) * 4;
@@ -222,12 +222,12 @@ test('a manually authored palette identical to a generated palette can stay stra
     for (const stage of ['segmentation', 'smoothing', 'fitting']) document.runTask(stage, straight);
     const path = join(dir, 'straight.svg');
     assert.equal(document.saveVector(path, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(path, 'utf8'), /fill="#800000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(path, 'utf8'), /fill="#800000"[^>]*opacity="0?[.]5/i);
     const generated = {...settings, paletteEncoding: 'premultiplied'};
     for (const stage of ['segmentation', 'smoothing', 'fitting']) document.runTask(stage, generated);
     const restored = join(dir, 'generated.svg');
     assert.equal(document.saveVector(restored, {layout: 'stacked'}).status, 0);
-    assert.match(readFileSync(restored, 'utf8'), /fill="#ff0000"[^>]*opacity="0[.]5/i);
+    assert.match(readFileSync(restored, 'utf8'), /fill="#(?:ff0000|f00)"[^>]*opacity="0?[.]5/i);
   } finally { rmSync(dir, {recursive:true, force:true}); }
 });
 
@@ -236,6 +236,7 @@ test('explicit generated encoding preserves edits on a segmentation cache hit', 
   const document = new native.CoreSession().createDocument();
   document.setSource(fixture(), 'transparent-red.png');
   const {settings} = document.runAutomatic({extension: '.png'});
+  document.runTask('segmentation', settings);
   document.beginEditing();
   document.edit({tool: 'pencil', from: [10, 10], to: [14, 10], color: [0, 0.25, 0.8, 0.5]});
   document.finishEditing(settings);

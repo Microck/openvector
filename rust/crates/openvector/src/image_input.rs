@@ -124,7 +124,7 @@ pub fn decode_png(encoded: &[u8]) -> Result<DecodedImage, InputError> {
             else { [(short(t,0)&255) as f64,(short(t,2)&255) as f64,(short(t,4)&255) as f64] };
         for y in 0..height { bgra[y*width*4+3] = 255; for x in 0..width { let p = (y*width+x)*4; if bgra[p+2] as f64 == keys[0] && bgra[p+1] as f64 == keys[1] && bgra[p] as f64 == keys[2] { bgra[p+3] = 0; } } }
     } }
-    Ok(DecodedImage { width,height,bgra,has_alpha:kind == 4 || kind == 6 || transparency.is_some(),format:"png" })
+    Ok(DecodedImage { width,height,bgra,has_alpha:kind == 4 || kind == 6 || transparency.is_some(),format: "png", jpeg_block_span: None })
 }
 
 pub fn decode_image(encoded: &[u8]) -> Result<DecodedImage, InputError> {

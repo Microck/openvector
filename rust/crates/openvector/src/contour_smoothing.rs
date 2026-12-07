@@ -67,12 +67,97 @@ fn flags3(parameters: &Value, key: &str) -> Option<[bool; 3]> {
     Some(out)
 }
 
+// When corner detection is the last active phase, the optimizer has never
+// seen the new corner constraints. A straight span between detected corners
+// has zero bending cost on its original grid line. If its adjacent pixels
+// reproduce both region colors exactly, that line also has zero coverage
+// error. Restore only its normal coordinate; other spans remain free.
+fn preserve_exact_boundaries(geometry: &mut Geometry, input: &SmoothContourInput) {
+    let raw = &input.geometry.nodes;
+    let width = input.width as usize;
+    for region in &geometry.regions {
+        let cycle = &region.contour;
+        let Some(first) = cycle.iter().position(|&n| geometry.nodes[n].kind == 3) else {
+            continue;
+        };
+        let mut start = first;
+        for end in first + 1..=first + cycle.len() {
+            let last = cycle[end % cycle.len()];
+            if geometry.nodes[last].kind != 3 {
+                continue;
+            }
+            let span = start..=end;
+            let a = &raw[cycle[start % cycle.len()]];
+            let b = &raw[last];
+            start = end;
+            let vertical = a.x == b.x;
+            if vertical == (a.y == b.y) {
+                continue;
+            }
+            let (fixed, from, to, limit, stride) = if vertical {
+                (a.x, a.y, b.y, input.width, 1)
+            } else {
+                (a.y, a.x, b.x, input.height, width)
+            };
+            if fixed == 0. || fixed == limit as f64 {
+                continue;
+            }
+            let indices = span.map(|i| cycle[i % cycle.len()]);
+            if !indices.clone().all(|i| {
+                if vertical {
+                    raw[i].x == fixed
+                } else {
+                    raw[i].y == fixed
+                }
+            }) {
+                continue;
+            }
+            let exact = (from.min(to) as usize..from.max(to) as usize).all(|along| {
+                let after = if vertical {
+                    along * width + fixed as usize
+                } else {
+                    fixed as usize * width + along
+                };
+                let before = after - stride;
+                input.indices[before] != input.indices[after]
+                    && [before, after].into_iter().all(|pixel| {
+                        input.bgra[4 * pixel..4 * pixel + 4]
+                            == input.geometry.regions[input.indices[pixel] as usize].bgra
+                    })
+            });
+            if !exact {
+                continue;
+            }
+            for i in indices {
+                let node = &mut geometry.nodes[i];
+                if vertical {
+                    node.x = fixed;
+                } else {
+                    node.y = fixed;
+                }
+            }
+        }
+    }
+}
+
 /// Session-owned entry: `next_uniform` is the application's random stream.
 pub fn smooth_contour_geometry(input: &SmoothContourInput, next_uniform: &mut dyn FnMut() -> f64,
+    on_progress: Option<&mut SmoothingObserver>) -> Result<SmoothedContours, String> {
+    smooth_with_corner_policy(input, next_uniform, false, false, on_progress)
+}
+
+pub(crate) fn smooth_with_corner_policy(input: &SmoothContourInput, next_uniform: &mut dyn FnMut() -> f64,
+    preserve_corner_edges: bool, replace_later_phases: bool,
     mut on_progress: Option<&mut SmoothingObserver>) -> Result<SmoothedContours, String> {
     let parameters = input.parameters;
-    let enabled = flags3(parameters, "ContourSmoother::is_enabled").ok_or("is_enabled must contain three phase flags.")?;
-    let puncture = flags3(parameters, "ContourSmoother::do_puncture_corners").ok_or("do_puncture_corners must contain three phase flags.")?;
+    let mut enabled = flags3(parameters, "ContourSmoother::is_enabled").ok_or("is_enabled must contain three phase flags.")?;
+    let mut puncture = flags3(parameters, "ContourSmoother::do_puncture_corners").ok_or("do_puncture_corners must contain three phase flags.")?;
+    if replace_later_phases {
+        // Keep the original phase zero objective and settings. Later phase
+        // source motion will operate on the much smaller shared cubic graph.
+        puncture[0] = (0..3).any(|phase| enabled[phase] && puncture[phase]);
+        enabled[1..].fill(false);
+    }
     let anti_alias = parameters.get("Shared::is_anti_aliased").and_then(Value::as_f64);
     let measurements = parameters.get("ContourSmoother::measurement_types").and_then(Value::as_array);
     let measurements = match (anti_alias, measurements) {
@@ -108,6 +193,7 @@ pub fn smooth_contour_geometry(input: &SmoothContourInput, next_uniform: &mut dy
     let mut image_model = if anti_alias || measurements.iter().any(|m| m.as_f64() == Some(1.0)) {
         Some(ContourImageModel::new(input.width as f64, input.height as f64, input.bgra, input.indices, &prepared.geometry).map_err(|e| e.0)?)
     } else { None };
+    if let Some(model)=&mut image_model {model.read_kernel(&prepared.geometry).map_err(|e|e.0)?.prepare_transport(&prepared.geometry,input.indices);}
     let references = prepared.reference_f64();
     let border_counts = prepared.border_counts;
     let initial = initialize_contour_coordinates(&InitializationInput { width: input.width, height: input.height, bgra: input.bgra,
@@ -172,15 +258,69 @@ pub fn smooth_contour_geometry(input: &SmoothContourInput, next_uniform: &mut dy
         preceding_budget = preceding_budget.wrapping_add(budgets[phase]);
         cp!(2, progress_counter(preceding_budget), &geometry, &penalty_counts);
     }
+    if preserve_corner_edges {
+        preserve_exact_boundaries(&mut geometry, input);
+    }
     cp!(3, 0, &geometry, &penalty_counts);
     if anti_alias {
         // Original 0x497c30 ends with one all-region repair, including decay.
         let points: Vec<[f64; 2]> = geometry.nodes.iter().map(|n| [n.x, n.y]).collect();
-        let mut repair = ContourRepair::new(geometry.regions.len(), nearby_edges);
+        let mut repair = ContourRepair::new(geometry.regions.len(), &nearby_edges);
         repair.all(&mut RepairView { geometry: &mut geometry, penalty_counts: &mut penalty_counts, points: &points });
+    }
+    if !replace_later_phases {
+        fit_observed_motion(&mut geometry, input)?;
     }
     cp!(-2, 0, &geometry, &penalty_counts);
     Ok(SmoothedContours { geometry, penalty_counts, border_counts: prepared.border_counts, reference_positions: prepared.reference_positions })
+}
+
+/// Project the observed color change onto the change predicted by moving the
+/// contour, using the four pixels that meet at each original grid vertex.
+fn fit_observed_motion(geometry: &mut Geometry, input: &SmoothContourInput) -> Result<(), String> {
+    let mut model=ContourImageModel::new(input.width as f64,input.height as f64,input.bgra,input.indices,input.geometry).map_err(|e|e.0)?;
+    let kernel=model.read_kernel(input.geometry).map_err(|e|e.0)?;
+    kernel.prepare_transport(input.geometry,input.indices);
+    let pos:Vec<_>=geometry.nodes.iter().flat_map(|n|[n.x,n.y]).collect();
+    kernel.transport.energy(&pos);
+    let mut observation=vec![[0.;2];geometry.nodes.len()];
+    for (id,(node,raw)) in geometry.nodes.iter().zip(&input.geometry.nodes).enumerate() {
+        if node.x == raw.x && node.y == raw.y { continue; }
+        let (mut gain, mut motion) = (0., 0.);
+        for y in [raw.y as i64 - 1, raw.y as i64] {
+            for x in [raw.x as i64 - 1, raw.x as i64] {
+                if x < 0 || y < 0 || x >= input.width || y >= input.height { continue; }
+                let p = 4 * (y * input.width + x) as usize;
+                let base=kernel.transport.reference_residual(p/4);
+                let shift=kernel.transport.motion(p/4);
+                let residual=|c:usize|-base[c];
+                let change=|c:usize|shift[c];
+                let alpha_residual = residual(3);
+                let alpha_change = change(3);
+                for c in 0..3 {
+                    let r = residual(c);
+                    let d = change(c);
+                    let white_change = d - alpha_change;
+                    gain += r * d + (r - alpha_residual) * white_change;
+                    motion += d * d + white_change.powi(2);
+                }
+            }
+        }
+        observation[id]=[gain,motion];
+    }
+    // One scale for an entire connected smooth span: this cannot create
+    // a kink solely because adjacent grid vertices chose different step sizes.
+    let mut roots:Vec<usize>=(0..observation.len()).collect();
+    fn root(rs:&mut [usize],mut i:usize)->usize{while rs[i]!=i {rs[i]=rs[rs[i]];i=rs[i];}i}
+    for r in &geometry.regions{for i in 0..r.contour.len(){let a=r.contour[i];let b=r.contour[(i+1)%r.contour.len()];
+        if geometry.nodes[a].kind!=0 || geometry.nodes[b].kind!=0 {continue;}
+        let u=root(&mut roots,a);let v=root(&mut roots,b);roots[u.max(v)]=u.min(v);
+    }}
+    let mut sums=vec![[0.;2];roots.len()];for (i,[g,m]) in observation.into_iter().enumerate(){let k=root(&mut roots,i);sums[k][0]+=g;sums[k][1]+=m;}
+    for (i,(node,raw)) in geometry.nodes.iter_mut().zip(&input.geometry.nodes).enumerate(){let [g,m]=sums[roots[i]];
+        if m>0.{let t=(g/m).clamp(0.,1.);if t<1.{node.x=raw.x+t*(node.x-raw.x);node.y=raw.y+t*(node.y-raw.y);}}
+    }
+    Ok(())
 }
 
 #[cfg(test)]

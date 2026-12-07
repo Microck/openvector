@@ -17,6 +17,8 @@ pub mod blending;
 pub mod bmp_input;
 pub mod contour_corners;
 pub mod contour_fitting;
+mod curve_coverage;
+mod curve_topology;
 pub mod contour_initialization;
 pub mod contour_neighborhoods;
 pub mod contour_smoothing;
@@ -43,6 +45,7 @@ pub mod image_preparation;
 pub mod image_resize;
 pub mod jpeg_coefficients;
 pub mod jpeg_input;
+pub mod paint_layers;
 pub mod palette;
 pub mod pdf;
 pub mod pixel_input;
@@ -50,6 +53,8 @@ pub mod pixel_map;
 pub mod profile_palette;
 pub mod region_data;
 pub mod saved_profiles;
+mod region_tree;
+mod scene_paints;
 pub mod segmentation;
 pub mod segmentation_editor;
 pub mod segmentation_state;
@@ -60,6 +65,8 @@ pub mod smoothing;
 pub mod smoothing_repair;
 pub mod source_history;
 pub mod subpixel;
+mod document_svg;
+pub mod region_gradient;
 pub mod svg;
 pub mod task_cancellation;
 pub mod tiff_fax;
@@ -75,3 +82,7 @@ pub fn filesystem_process_id() -> u32 {
     #[cfg(not(target_os = "wasi"))]
     { std::process::id() }
 }
+
+mod transport;
+
+mod jpeg_partition;

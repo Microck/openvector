@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 mod presentation;
 #[allow(unused_imports)]
-pub use presentation::{application_svg_fixture, assert_dxf_drawing};
+pub use presentation::{application_svg_fixture, assert_captured_svg, assert_captured_dxf, assert_dxf_drawing};
 
 pub fn fixture_path(name: &str) -> PathBuf {
     let base = std::env::var_os("OPENVECTOR_FIXTURES").map(PathBuf::from)

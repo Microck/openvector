@@ -97,6 +97,11 @@ fn unit_channels(value: Option<&Value>) -> Option<Vec<f32>> {
 }
 
 impl DocumentSettings {
+    pub fn preserve_source_transparency(&mut self) {
+        self.background_mode = 0;
+        self.background = [1.0, 1.0, 1.0, 0.0];
+    }
+
     /// Settings as the JSON-shaped object the reference uses.
     pub fn to_json(&self) -> Map<String, Value> {
         let floats = |values: &[f32]| Value::from(values.iter().map(|v| *v as f64).collect::<Vec<_>>());

@@ -64,9 +64,17 @@ export function serializeDxf(input, write) {
   const { geometry, shapeMode } = options;
   const shapeWidth = String(geometry.regions.length).length;
   const shapeName = index => 'shape' + String(index).padStart(shapeWidth, '0');
-  const layerNames = shapeMode === 2 ? Array.from({ length:palette.length / 4 }, (_, index) =>
-    colorName(Array.from(palette.subarray(index * 4, index * 4 + 4), value => Math.trunc(value * 255 + 0.5)))) :
-    Array.from({ length:geometry.regions.length }, (_, index) => shapeName(index));
+  let layerNames;
+  if (shapeMode === 2) {
+    const colors = new Set();
+    for (let offset = 0; offset < palette.length; offset += 4) {
+      const bgra = Array.from(palette.subarray(offset, offset + 4), value => Math.trunc(value * 255 + 0.5));
+      colors.add(colorName(bgra));
+    }
+    layerNames = [...colors];
+  } else {
+    layerNames = Array.from({ length:geometry.regions.length }, (_, index) => shapeName(index));
+  }
   const field = (code, value) => writeDxfField(write, code, value);
   openDxf(layerNames, write);
   let nextHandle = 0x47 + layerNames.length, shapeIndex = 0, layer;

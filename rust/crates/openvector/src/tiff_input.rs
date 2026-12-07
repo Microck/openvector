@@ -248,5 +248,5 @@ pub fn decode_tiff_pixels(encoded: &[u8]) -> Result<TiffPixels, InputError> {
 }
 pub fn decode_tiff(encoded: &[u8]) -> Result<DecodedImage, InputError> {
     let mut p = decode_tiff_pixels(encoded)?; if let Some(black) = &p.black { normalize_cmyk_pixels(&mut p.bgra,black); }
-    Ok(DecodedImage { width:p.width,height:p.height,bgra:p.bgra,has_alpha:p.has_alpha,format:"tiff" })
+    Ok(DecodedImage { width:p.width,height:p.height,bgra:p.bgra,has_alpha:p.has_alpha,format: "tiff", jpeg_block_span: None })
 }

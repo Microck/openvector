@@ -63,11 +63,8 @@ const x86Double = (result, ...operands) =>
 /** Build the original 62 features from the retained 2..12 candidates. This
  * internal producer receives validated BGRA and original-order candidates;
  * scores precede palette quantization, and membership weights follow the last
- * assignment pass. Empty peak arrays reproduce a native fatal as a diagnostic. */
+ * assignment pass. An empty histogram has no peak mass. */
 export function buildPaletteFeatures(bgra, candidates, peakWeights) {
-  if (peakWeights.length === 0) {
-    throw new Error('Automatic color selection has no histogram peaks. The original classifier faults while reading the empty peak-weight array.');
-  }
   const totalOrder = [{ value:1e6, id:-1 }, { value:1e6, id:-1 }];
   const errorOrder = [{ value:1e6, id:-1 }, { value:1e6, id:-1 }];
   let maximumError = candidates[0].score.error;
@@ -103,7 +100,7 @@ export function buildPaletteFeatures(bgra, candidates, peakWeights) {
     if (errorOrder[rank].id > 1) features[25 + errorOrder[rank].id - 2] = rank;
   }
   features[36] = peakWeights.length;
-  features[37] = Math.min(...peakWeights);
+  features[37] = peakWeights.length ? Math.min(...peakWeights) : 0;
   for (let index = 0; index < candidates.length; index++) {
     const numerator = x86Double(candidates[index].score.error - minimumError, candidates[index].score.error, minimumError);
     const range = x86Double(maximumError - minimumError, maximumError, minimumError);

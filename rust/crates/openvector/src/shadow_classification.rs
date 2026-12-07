@@ -226,12 +226,29 @@ pub struct ShadowAssignment { pub pixel: usize, pub target: i32, pub cost: f32 }
 /// Fill shadow pixels before acceptance, observing each newly assigned frontier.
 pub fn reassign_shadow_pixels(width: usize, height: usize, bgra: &[u8], original: &[i32], shadow_flags: &[u8])
     -> Result<(Vec<i32>, Vec<ShadowAssignment>), String> {
+    let groups = shadow_pixels_by_region(original, shadow_flags);
+    fill_shadow_regions(width, height, bgra, original, shadow_flags, &groups)
+}
+
+pub(crate) fn shadow_pixels_by_region(indices: &[i32], flags: &[u8]) -> Vec<Vec<usize>> {
+    let mut groups = vec![Vec::new(); flags.len()];
+    for (pixel, &region) in indices.iter().enumerate() {
+        if flags.get(region as usize).is_some_and(|flag| flag & 1 != 0) {
+            groups[region as usize].push(pixel);
+        }
+    }
+    groups
+}
+
+pub(crate) fn fill_shadow_regions(width: usize, height: usize, bgra: &[u8], original: &[i32],
+    shadow_flags: &[u8], groups: &[Vec<usize>]) -> Result<(Vec<i32>, Vec<ShadowAssignment>), String> {
     let mut indices = original.to_vec();
     let mut assignments = Vec::new();
     let mut proposal = Proposal { cost: 0.0, target: -1 };
-    for region in 0..shadow_flags.len() {
-        if shadow_flags[region] & 1 == 0 { continue; }
-        let mut pending: Vec<usize> = (0..indices.len()).filter(|&p| indices[p] == region as i32).collect();
+    // A fill target is never another shadow. Original membership and row-major
+    // tie order therefore remain valid while earlier regions are reassigned.
+    for pixels in groups.iter().filter(|pixels| !pixels.is_empty()) {
+        let mut pending = pixels.clone();
         while !pending.is_empty() {
             let (mut selected, mut target, mut cost) = (usize::MAX, -1, f32::INFINITY);
             for position in 0..pending.len() {

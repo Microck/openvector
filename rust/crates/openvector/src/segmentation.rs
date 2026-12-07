@@ -25,7 +25,7 @@ pub(crate) fn publish(sink: &mut Option<&mut ProgressSink<'_>>, phase: i32, subs
 }
 pub(crate) fn counter(value: usize, total: usize) -> i32 {
     if total == 0 { return 0; }
-    (((value as i32).wrapping_mul(50) as f64 / total as f64 + 0.5).trunc()) as i32
+    (50.0 * value as f64 / total as f64).round() as i32
 }
 pub(crate) fn nonnegative(value: f64, name: &str) -> Result<f32, String> {
     if !value.is_finite() || value < 0.0 || !(value as f32).is_finite() { return Err(format!("{name} must be a finite nonnegative float32 number.")); }
@@ -135,14 +135,17 @@ impl RegionOptimizer {
             for &(dx,dy) in directions {
                 let (column,row)=(x as i64+dx,y as i64+dy);
                 if column<0||row<0||column>=self.width as i64||row>=self.height as i64 {continue;}
-                let neighbor=row as usize*self.width+column as usize;let second=self.root(neighbor);if first==second {continue;}
+                let neighbor=row as usize*self.width+column as usize;
+                // first is already a root. Equal labels therefore need neither
+                // a parent lookup nor path compression.
+                if self.indices[neighbor] == first as i32 {continue;}
+                let second=self.root(neighbor);if first==second {continue;}
                 let (a,b)=(&self.statistics[first],&self.statistics[second]);
                 let small=a.count<minimum as u32||b.count<minimum as u32;
                 if mode==OptimizerMode::Small {if small {self.merge(first,second);}}
                 else if merge_cost(a.count,&a.sums,b.count,&b.sums)<lambda || (lambda==self.final_lambda&&small) {self.merge(first,second);}
-                else if self.pixel_cost(pixel,second)<self.pixel_cost(pixel,first) {self.move_pixel(pixel,first,second);}
+                else if self.pixel_cost(pixel,second)<self.pixel_cost(pixel,first) {self.move_pixel(pixel,first,second);first=second;}
                 else if self.pixel_cost(neighbor,first)<self.pixel_cost(neighbor,second) {self.move_pixel(neighbor,second,first);}
-                first=self.root(pixel);
             }
         }} Ok(())
     }
@@ -198,6 +201,130 @@ pub(crate) fn validate_palette(palette:&[f32])->Result<(),String>{
     if palette.iter().any(|v|!v.is_finite()||!(0.0..=1.0).contains(v)){return Err("Palette channels must be finite numbers from 0 to 1.".into());}
     Ok(())
 }
+fn quantized_plateau_regions(raster: Raster<'_>, labels: &[i32], block_span: usize) -> Vec<bool> {
+    let width = raster.width;
+    let height = raster.height;
+    let regions = labels.iter().copied().max().unwrap_or(0) as usize + 1;
+    let mut distance = vec![0u32; labels.len()];
+    // Exclude the region boundary and the image frame before measuring a plateau.
+    for y in 1..height.saturating_sub(1) {
+        for x in 1..width.saturating_sub(1) {
+            let pixel = y * width + x;
+            if (y - 1..=y + 1).all(|row| {
+                (x - 1..=x + 1).all(|column| labels[row * width + column] == labels[pixel])
+            }) {
+                distance[pixel] = u32::MAX / 4;
+            }
+        }
+    }
+    // Two passes give the chessboard distance to a boundary, so an accepted
+    // sample has an entire codec-block-width square of the same region around it.
+    for y in 1..height.saturating_sub(1) {
+        for x in 1..width.saturating_sub(1) {
+            let pixel = y * width + x;
+            for neighbor in [pixel - 1, pixel - width - 1, pixel - width, pixel - width + 1] {
+                distance[pixel] = distance[pixel].min(distance[neighbor] + 1);
+            }
+        }
+    }
+    for y in (1..height.saturating_sub(1)).rev() {
+        for x in (1..width.saturating_sub(1)).rev() {
+            let pixel = y * width + x;
+            for neighbor in [pixel + 1, pixel + width - 1, pixel + width, pixel + width + 1] {
+                distance[pixel] = distance[pixel].min(distance[neighbor] + 1);
+            }
+        }
+    }
+    let mut counts = vec![0u64; regions];
+    let mut sums = vec![[0u64; 3]; regions];
+    let mut squares = vec![[0u64; 3]; regions];
+    for (pixel, &label) in labels.iter().enumerate() {
+        if distance[pixel] as usize <= block_span {
+            continue;
+        }
+        let region = label as usize;
+        counts[region] += 1;
+        for channel in 0..3 {
+            let value = u64::from(raster.bgra[4 * pixel + channel]);
+            sums[region][channel] += value;
+            squares[region][channel] += value * value;
+        }
+    }
+    (0..regions).map(|region| {
+        let count = u128::from(counts[region]);
+        counts[region] >= (block_span * block_span) as u64 && (0..3).all(|channel| {
+            let sum = u128::from(sums[region][channel]);
+            let square = u128::from(squares[region][channel]);
+            // Variance <= 1/12, evaluated exactly in byte units without rounding.
+            12 * (count * square - sum * sum) <= count * count
+        })
+    }).collect()
+}
+
+#[cfg(test)]
+mod plateau_choice_tests {
+    use super::*;
+
+    #[test]
+    fn quantized_plateau_rejects_texture_and_unsupported_regions() {
+        let mut pixels = vec![128u8; 64 * 64 * 4];
+        let labels = vec![0; 64 * 64];
+        assert_eq!(quantized_plateau_regions(Raster { width: 64, height: 64, bgra: &pixels }, &labels, 8), [true]);
+        pixels[4 * (32 * 64 + 32)] = 255;
+        assert_eq!(quantized_plateau_regions(Raster { width: 64, height: 64, bgra: &pixels }, &labels, 8), [false]);
+        for (index, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+            pixel[0] = 128 + (index % 2) as u8;
+        }
+        assert_eq!(quantized_plateau_regions(Raster { width: 64, height: 64, bgra: &pixels }, &labels, 8), [false]);
+        let small_pixels = vec![128u8; 17 * 17 * 4];
+        let small = Raster { width: 17, height: 17, bgra: &small_pixels };
+        assert_eq!(quantized_plateau_regions(small, &vec![0; 17 * 17], 8), [false]);
+    }
+}
+
+pub(crate) fn segment_local(
+    raster: Raster<'_>,
+    parameters: &Value,
+    suggestions: Option<&[f32]>,
+    jpeg_partition: Option<&crate::jpeg_partition::PartitionProposal>,
+    mut sink: Option<&mut ProgressSink<'_>>,
+) -> Result<SegmentResult, String> {
+    crate::region_data::read_raster_input(raster.width as i64, raster.height as i64, raster.bgra)
+        .map_err(|err| err.0)?;
+    let settings = settings(parameters)?;
+    let partition_raster = Raster {
+        width: raster.width, height: raster.height,
+        bgra: jpeg_partition.map_or(raster.bgra, |proposal| proposal.pixels.as_slice()),
+    };
+    let mut partition_progress = |i,total| {
+        publish(&mut sink,3,1,counter(i,total),ProgressUpdate::default())
+    };
+    let proposed = crate::region_tree::partition(partition_raster, &mut partition_progress)?;
+    let mut labels = if let Some(proposal) = jpeg_partition {
+        let accepted = quantized_plateau_regions(raster, &proposed, proposal.block_span);
+        let has_accepted_pixels = proposed.iter().any(|&id| accepted[id as usize]);
+        if accepted.iter().all(|&value| value) {
+            proposed
+        } else {
+            let original = crate::region_tree::partition(raster, &mut partition_progress)?;
+            if !has_accepted_pixels {
+                original
+            } else {
+                let offset = original.iter().copied().max().unwrap_or(0) + 1;
+                original.iter().zip(&proposed).map(|(&old, &new)| {
+                    if accepted[new as usize] { offset + new } else { old }
+                }).collect()
+            }
+        }
+    } else {
+        proposed
+    };
+    crate::scene_paints::remove_mixtures(raster, &mut labels);
+    let (colors, labels) = crate::scene_paints::fit(raster, &labels, suggestions);
+    let regions = RegionOptimizer::owned(raster, labels, settings.final_, 0, Some(colors.clone()));
+    finish(regions, colors, settings.final_, &mut sink)
+}
+
 pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,mut sink:Option<&mut ProgressSink<'_>>)->Result<SegmentResult,String>{
     crate::region_data::read_raster_input(r.width as i64,r.height as i64,r.bgra).map_err(|e|e.0)?;
     let s=settings(parameters)?;
@@ -206,7 +333,21 @@ pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value
     if s.antialias{
         let mut initial=run_base(r,&s,false,parameters,&mut sink)?.0;
         let optimized=crate::subpixel::segment_subpixel_state(r,source,&initial.labels(),parameters,palette,&mut sink)?;
-        let (colors,indices)=crate::subpixel::transfer_subpixel_palette(&optimized,palette);
+        let (colors,mut indices)=crate::subpixel::transfer_subpixel_palette(&optimized,palette);
+        if let Some(palette) = palette {
+            let entries: Vec<[u8;4]> = palette.as_chunks::<4>().0.iter()
+                .map(|c| std::array::from_fn(|i| (c[i]*255.).round() as u8)).collect();
+            let pixels = r.bgra.as_chunks::<4>().0;
+            // Merging can remove a boundary before projection. Retain exact labels
+            // when the fixed palette represents every source pixel without blending.
+            if pixels.iter().all(|px| entries.contains(px)) {
+                for (label, px) in indices.iter_mut().zip(pixels) {
+                    if entries[*label as usize] != *px {
+                        *label = entries.iter().position(|c| c == px).unwrap() as i32;
+                    }
+                }
+            }
+        }
         let optimizer=RegionOptimizer::owned(r,indices,s.final_,s.minimum,Some(colors.clone()));optimizer.publish(&mut sink,4,-2,0,Some(&colors))?;return finish(optimizer,colors,s.final_,&mut sink);
     }
     if let Some(colors)=palette{

@@ -149,3 +149,18 @@ fn decimal_digits_match_arbitrary_precision_across_all_binary_exponents() {
         }
     }
 }
+
+#[test]
+fn integer_hundredths_match_saved_fields() {
+    let check = |value| {
+        let field = super::stream_fixed_decimal(value, 2);
+        assert_eq!(super::stream_hundredths(value), field.replace('.', "").parse().ok(), "{value:?}");
+    };
+    let mut random = 0x1122334455667788;
+    for _ in 0..2048 { check(f64::from_bits(next(&mut random))); }
+    for i in -256..=256 {
+        let tie = (i as f64 + 0.5) / 100.;
+        for v in [tie.next_down(), tie, tie.next_up()] { check(v); }
+    }
+    for v in [0., -0., i64::MIN as f64 / 100., i64::MAX as f64 / 100., f64::NAN, f64::INFINITY] { check(v); }
+}

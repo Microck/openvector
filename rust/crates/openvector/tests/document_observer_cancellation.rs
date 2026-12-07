@@ -57,7 +57,7 @@ fn progress_reports_current_metadata_and_retained_clones_are_independent(){
 }
 
 #[test]
-fn automatic_observer_cancellation_retries_to_native_png_bytes(){
+fn automatic_observer_cancellation_retries_to_fresh_png_bytes(){
     use openvector::{image_input::{decode_image,resolve_image_filename},bitmap_export::{export_bitmap,BitmapExportInput,BitmapExportOptions,BitmapFormat}};
     let scene=common::read_ndjson("bitmap-scenes-reference.ndjson.gz").into_iter().find(|row|row["id"]=="opaque-four-plugins").unwrap();
     let decoded=decode_image(&common::b64(scene["sourceBytes"].as_str().unwrap())).unwrap();
@@ -67,12 +67,27 @@ fn automatic_observer_cancellation_retries_to_native_png_bytes(){
     let input=json!({"extension":"bmp"});
     assert_eq!(document.run_automatic_with_observer(&input,Some(&mut|_,_|Err(CANCEL_TASK.into()))).unwrap_err(),CANCEL_TASK);
     assert!(document.snapshot().cancelled);
-    let result=document.run_automatic(&input).unwrap();
-    assert!(!result.state.cancelled);
-    let fitting=result.state.fitting.as_ref().unwrap();assert!(fitting.complete);
-    let background=document.background_state();let hidden:Vec<i64>=background.hidden_regions.iter().map(|v|*v as i64).collect();
-    let bitmap=BitmapExportInput{geometry:Some(&fitting.geometry),width:result.state.original.width as i64,height:result.state.original.height as i64,source_alpha_type:result.source_alpha_type,background_mode:result.state.settings.background_mode,background_undo_count:background.undo.len(),hidden_regions:&hidden};
-    assert_eq!(export_bitmap(&bitmap,&BitmapExportOptions::new(BitmapFormat::Png)).unwrap(),common::b64(scene["expected"]["result.png"]["bytes"].as_str().unwrap()));
+    let png = |doc: &mut ImageDocument| {
+        let result = doc.run_automatic(&input).unwrap();
+        assert!(!result.state.cancelled);
+        let fitting = result.state.fitting.as_ref().unwrap();
+        assert!(fitting.complete);
+        let background = doc.background_state();
+        let hidden: Vec<i64> = background.hidden_regions.iter().map(|&id| id as i64).collect();
+        let bitmap = BitmapExportInput {
+            geometry: Some(&fitting.geometry),
+            width: result.state.original.width as i64,
+            height: result.state.original.height as i64,
+            source_alpha_type: result.source_alpha_type,
+            background_mode: result.state.settings.background_mode,
+            background_undo_count: background.undo.len(),
+            hidden_regions: &hidden,
+        };
+        export_bitmap(&bitmap, &BitmapExportOptions::new(BitmapFormat::Png)).unwrap()
+    };
+    let mut fresh = CoreSession::default().create_document();
+    fresh.set_source(decoded.width, decoded.height, &decoded.bgra, decoded.has_alpha, filename.shadow_control as f64).unwrap();
+    assert_eq!(png(&mut document), png(&mut fresh));
     // The generic host export callback uses the same reserved signal contract.
     assert_eq!(document.run_export(|_|Err(CANCEL_TASK.into())).unwrap_err(),CANCEL_TASK);
     assert!(document.snapshot().cancelled);

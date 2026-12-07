@@ -30,6 +30,15 @@ fn at(contour: &[usize], sample: i64) -> usize { contour[sample.rem_euclid(conto
 pub fn prepare_fitting_samples(nodes: &mut [FitNode], contour: &[usize], start: i64, mut end: i64, mark_interior: bool) -> FittingSamples {
     let cycle = contour.len() as i64;
     while end < start { end += cycle; }
+    if mark_interior { mark_interval(nodes, contour, start, end); }
+    fitting_samples(nodes, contour, start, end)
+}
+
+pub(crate) fn mark_interval(nodes: &mut [FitNode], contour: &[usize], start: i64, end: i64) {
+    for sample in (start..end).skip(1) { nodes[at(contour, sample)].kind = 2; }
+}
+
+fn fitting_samples(nodes: &[FitNode], contour: &[usize], start: i64, end: i64) -> FittingSamples {
     let count = end - start - 1;
     if count < 1 { return FittingSamples { parameters: Vec::new(), points: Vec::new() }; }
     let mut parameters = vec![0.0; count as usize];
@@ -38,12 +47,11 @@ pub fn prepare_fitting_samples(nodes: &mut [FitNode], contour: &[usize], start: 
     let (mut px, mut py) = (first.x, first.y);
     let mut length = 0.0;
     for sample in 0..count {
-        let node = &mut nodes[at(contour, start + sample + 1)];
+        let node = &nodes[at(contour, start + sample + 1)];
         let dx = node.x - px; let dy = node.y - py;
         length = (dy * dy + dx * dx).sqrt() + length;
         parameters[sample as usize] = length;
         points.push([node.x, node.y]);
-        if mark_interior { node.kind = 2; }
         px = node.x; py = node.y;
     }
     let last = &nodes[at(contour, end)];
@@ -54,7 +62,7 @@ pub fn prepare_fitting_samples(nodes: &mut [FitNode], contour: &[usize], start: 
     FittingSamples { parameters, points }
 }
 
-fn solve_normal_equations<const N: usize>(matrix: &mut [[f64; N]; N], right: &mut [f64; N]) {
+pub(crate) fn solve_normal_equations<const N: usize>(matrix: &mut [[f64; N]; N], right: &mut [f64; N]) {
     let size = N;
     for column in 0..size {
         let mut pivot = column;
@@ -155,28 +163,54 @@ pub fn fit_contour_interval(nodes: &mut [FitNode], contour: &[usize], start: i64
     let len = contour.len() as i64;
     let mut e = end;
     while e < start { e += len; }
+    if mark_interior { mark_interval(nodes, contour, start, e); }
+    interval_curve(nodes, contour, start, e)
+}
+
+pub(crate) fn interval_curve(nodes: &[FitNode], contour: &[usize], start: i64, e: i64) -> IntervalFit {
+    let len = contour.len() as i64;
     let pt = |nodes: &[FitNode], s: i64| { let n = &nodes[at(contour, s)]; [n.x, n.y] };
     let mut curve = vec![pt(nodes, start), pt(nodes, start + 1), pt(nodes, e + len - 1), pt(nodes, e)];
-    let samples = prepare_fitting_samples(nodes, contour, start, end, mark_interior);
+    let samples = fitting_samples(nodes, contour, start, e);
     let count = samples.points.len();
     if count == 0 { return IntervalFit { cost: 0.0, curve }; }
-    if count <= 2 {
-        let (first, last) = (curve[0], curve[3]);
-        let interpolate = |t: f64| [t * last[0] + (1.0 - t) * first[0], (1.0 - t) * first[1] + t * last[1]];
-        curve[1] = interpolate(0.25); curve[2] = interpolate(0.75);
-        let point = interpolate(samples.parameters[0]);
-        let dx = point[0] - samples.points[0][0]; let dy = point[1] - samples.points[0][1];
-        return IntervalFit { cost: dy * dy + dx * dx, curve };
+    let first=curve[0];let last=curve[3];
+    // A continuous polyline supplies a full-rank inner product even
+    // when it has just one interior vertex. Project onto cubic Bernstein
+    // bases without making degree depend on the number of pixel samples.
+    let mut rhs=[[0.;2];2];let mut squared=0.;
+    let mut prev_t=0.;let mut prev=[0.;2];let mut total=0.;
+    for (&t,&p) in samples.parameters.iter().zip(&samples.points).chain(std::iter::once((&1.,&last))) {
+        let span=t-prev_t;
+        let current=std::array::from_fn::<_,2,_>(|k|(p[k]-first[k])-t*(last[k]-first[k]));
+        // Integrated squared deviation from the endpoint chord. Three-point
+        // Gauss integrates the quartic Bernstein-times-linear moment exactly.
+        for (u,w) in [(0.1127016653792583,5./18.),(0.5,4./9.),(0.8872983346207417,5./18.)]{
+            let s=prev_t+u*span;let v=1.-s;
+            let basis=[3.*s*v*v,3.*s*s*v];
+            for k in 0..2{
+                let target=prev[k]+u*(current[k]-prev[k]);
+                squared+=span*w*target*target;
+                for i in 0..2{rhs[i][k]+=span*w*basis[i]*target;}
+            }
+        }
+        total+=((p[0]-first[0]-(prev[0]+prev_t*(last[0]-first[0]))).powi(2)
+            +(p[1]-first[1]-(prev[1]+prev_t*(last[1]-first[1]))).powi(2)).sqrt();
+        prev=current;prev_t=t;
     }
-    let fitted = fit_interior_controls(curve[0], curve[3], &samples, count == 3);
-    let mut cost = 0.0;
-    for sample in 0..count {
-        let point = evaluate_curve(&fitted, samples.parameters[sample]);
-        let dx = samples.points[sample][0] - point[0]; let dy = samples.points[sample][1] - point[1];
-        cost = (dy * dy + (dx * dx + 0.0)) + cost;
+    let mut projection=0.;
+    for k in 0..2{
+        let d=last[k]-first[k];
+        {
+            // The cubic interior basis has Gram matrix [[12,9],[9,12]]/140.
+            let h1=(12.*rhs[0][k]-9.*rhs[1][k])*(140./63.);
+            let h2=(12.*rhs[1][k]-9.*rhs[0][k])*(140./63.);
+            projection+=rhs[0][k]*h1+rhs[1][k]*h2;
+            curve[1][k]=first[k]+d/3.+h1;curve[2][k]=first[k]+(2./3.)*d+h2;
+        }
     }
-    let curve = if count == 3 { elevate_quadratic(&fitted) } else { fitted };
-    IntervalFit { cost, curve }
+    IntervalFit{cost:total*(squared-projection).max(0.),curve}
+
 }
 
 /// Original keeper partition before shared-node marking and cubic allocation.

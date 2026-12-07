@@ -5,7 +5,7 @@ mod common;
 #[path = "editor_support/mod.rs"]
 mod editor_support;
 use common::read_ndjson;
-use editor_support::{automatic_document,compare_document_state,compare_settings};
+use editor_support::{automatic_document,compare_reviewed_state,compare_settings};
 
 fn conversions(corpus: &str) {
     let rows = read_ndjson(&format!("{corpus}-conversion-reference.ndjson.gz"));
@@ -16,7 +16,7 @@ fn conversions(corpus: &str) {
         let (_document,automatic) = automatic_document(&reference["input"]);
         let expected = &reference["expectedAutomatic"];
         compare_settings(&automatic.settings,expected["selectedSettingsBits"].as_str().unwrap(),expected["selectedPaletteArgbBits"].as_str().unwrap());
-        compare_document_state(&automatic.state,&expected["state"],&rows[0]["parameters"]);
+        compare_reviewed_state(id, &automatic.state, &expected["state"], &rows[0]["parameters"]);
         assert_eq!(automatic.state.progress,100,"{id} completion progress");
     }
 }

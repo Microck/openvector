@@ -136,7 +136,8 @@ fn export_corpus(command: &str, filename: &str, count: usize) {
         let context = format!("{filename} row {index}");
         let output = request(&directory.0, command, &input, index % 2 != 0);
         success(&output, &context);
-        assert_bytes(&output.stdout, &expected, &context);
+        if command == "export-dxf" { common::assert_captured_dxf(&output.stdout, &expected, &context); }
+        else { assert_bytes(&output.stdout, &expected, &context); }
         if command == "export-pdf" {
             let bytes = &output.stdout;
             assert!(bytes.windows(b"/Producer(OpenVector)".len()).any(|part| part == b"/Producer(OpenVector)"));
@@ -495,8 +496,9 @@ fn fresh_application_exports(id: &str) {
             assert_eq!(summary["converted"], 1);
             assert_eq!(summary["failed"], 0);
             for (filename, expected) in row["exports"][0].as_object().unwrap() {
-                assert_eq!(std::fs::read(directory.0.join(filename)).unwrap(),
-                    common::application_svg_fixture(&common::b64(expected["bytes"].as_str().unwrap())), "{id}/{filename}");
+                editor_support::reviewed_references::compare_bytes(id, filename, &std::fs::read(directory.0.join(filename)).unwrap(), |actual| {
+                    common::assert_captured_svg(actual, &common::application_svg_fixture(&common::b64(expected["bytes"].as_str().unwrap())), &format!("{id}/{filename}"));
+                });
             }
             continue;
         }
@@ -506,13 +508,13 @@ fn fresh_application_exports(id: &str) {
                 let output = invoke(&directory.0, &["vectorize", source, "--output", filename], None);
                 success(&output, id);
                 assert!(output.stdout.is_empty());
-                assert_eq!(std::fs::read(directory.0.join(filename)).unwrap(), expected, "{id}/{filename}");
+                editor_support::reviewed_references::compare_bytes(id, filename, &std::fs::read(directory.0.join(filename)).unwrap(), |actual| assert_eq!(actual, expected, "{id}/{filename}"));
                 continue;
             } else {
                 invoke(&directory.0, &["vectorize", source, "--format", "bmp", "--flatten"], None)
             };
             success(&output, id);
-            assert_eq!(output.stdout, expected, "{id}/{filename}");
+            editor_support::reviewed_references::compare_bytes(id, filename, &output.stdout, |actual| assert_eq!(actual, expected, "{id}/{filename}"));
         }
     }
 }
@@ -563,7 +565,7 @@ fn fresh_single_image_svg(id: &str) {
     let directory = Directory::new();
     let output = invoke(&directory.0, &["vectorize", "-", "--filename", source], Some(&pixels));
     success(&output, id);
-    assert_bytes(&output.stdout, &expected, id);
+    editor_support::reviewed_references::compare_bytes(id, "document.svg", &output.stdout, |actual| common::assert_captured_svg(actual, &expected, id));
 }
 
 macro_rules! fresh_single_image_case {

@@ -265,7 +265,7 @@ fn admit_source(document: &mut ImageDocument, bytes: &[u8], name: &Path, setting
     if cancelled.load(Ordering::Acquire) { return Err(CANCEL_TASK.into()); }
     let resolved = resolve_image_filename(&name.to_string_lossy());
     let retained = document.state().original.width != 0;
-    document.set_source(decoded.width, decoded.height, &decoded.bgra, decoded.has_alpha, resolved.shadow_control as f64)?;
+    document.set_decoded_source(&decoded, resolved.shadow_control as f64)?;
     if retained { document.commit_settings(settings)?; }
     document.clear_committed_palette();
     Ok(decoded.has_alpha)
@@ -311,9 +311,15 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
         if !advanced { selected_count = count as i32; }
         palette_ready = true;
     }
+    let settings = openvector::document_controls::read_document_settings(&input).map_err(|error| error.to_string())?;
     if stage != "palette" {
+        // Continuing a fit consumes the committed region map, including its local
+        // paints. An explicit segmentation request still applies the chosen palette.
+        let reuse_regions = input["paletteEncoding"].is_null()
+            && document.state().stage_keys.segmentation == openvector::document_controls::document_segmentation_key(&settings);
         let stages: &[&str] = match stage {
             "segmentation" => &["segmentation"],
+            "fitting" if reuse_regions => &["smoothing", "fitting"],
             "fitting" => &["segmentation", "smoothing", "fitting"],
             "vectors" => &["smoothing", "fitting"],
             _ => return Err(format!("Unknown processing stage: {stage}")),
@@ -325,7 +331,6 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
             if *current == "fitting" { *fitting = Some((result.state.status, result.did_work)); }
         }
     }
-    let settings = openvector::document_controls::read_document_settings(&input).map_err(|error| error.to_string())?;
     let recommended_background_mode = input["recommendedBackgroundMode"].as_i64().unwrap_or(-1) as i32;
     Ok(ProcessSelection { settings, count: selected_count, recommended_background_mode, palette_ready })
 }
@@ -335,6 +340,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
 /// visibility changes rebuild only the display projection, not engine state.
 #[derive(Default)]
 struct DisplayScene {
+    paints: openvector::region_gradient::RegionPaints,
     geometry: Option<openvector::contour_fitting::FittedGeometry>,
     current_available: bool,
     hidden: Vec<i64>,
@@ -347,7 +353,8 @@ impl DisplayScene {
         let state = document.state();
         let fitting = state.fitting.as_ref().filter(|fitting| fitting.complete);
         let replace = fitting.is_some() && (refresh || !self.current_available);
-        if replace {
+        if let Some(fit) = fitting.filter(|_| replace) {
+            self.paints.clone_from(&fit.paints);
             self.geometry = document.presentation_geometry().map(|geometry| geometry.into_owned());
         }
         self.current_available = fitting.is_some();
@@ -355,12 +362,13 @@ impl DisplayScene {
         if !replace && hidden == self.hidden { return Ok(()); }
         let Some(geometry) = &self.geometry else { return Ok(()); };
         let mut input = VectorOutputInput::new(geometry, state.original.width as i64, state.original.height as i64);
-        input.layout = openvector::export_options::Layout::Cutouts;
+        input.layout = openvector::export_options::Layout::Stacked;
         input.hidden_regions = &hidden;
-        let vectors = Arc::new(Scene::from_output(&input).map_err(|error| error.to_string())?);
+        let vectors = Arc::new(Scene::from_output(&input, &self.paints).map_err(|error| error.to_string())?);
         let removed = if hidden.is_empty() { None } else {
             let visible: Vec<i64> = (0..geometry.regions.len()).map(|region| region as i64).filter(|region| !hidden.contains(region)).collect();
             input.hidden_regions = &visible;
+            input.layout = openvector::export_options::Layout::Cutouts;
             Some(Arc::new(Scene::from_removed_output(&input).map_err(|error| error.to_string())?))
         };
         self.hidden = hidden;
@@ -443,7 +451,7 @@ fn bitmap_export(document: &mut ImageDocument, path: &Path, format: &str, scale:
         width: state.original.width as i64, height: state.original.height as i64, source_alpha_type: alpha,
         background_mode: state.settings.background_mode, background_undo_count: background.undo.len(), hidden_regions: &hidden_regions };
     if cancelled.load(Ordering::Acquire) { return Err(CANCEL_TASK.into()); }
-    let bytes = openvector::bitmap_export::export_bitmap(&input, &BitmapExportOptions {
+    let bytes = openvector::bitmap_export::export_bitmap_painted(&input, state.fitting.as_ref().map(|fitting| &fitting.paints), &BitmapExportOptions {
         format: format.parse().map_err(|error: openvector::bitmap_export::BitmapExportError| error.to_string())?, scale, flatten
     }).map_err(|error| error.to_string())?;
     if cancelled.load(Ordering::Acquire) { return Err(CANCEL_TASK.into()); }

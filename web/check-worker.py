@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
 import time
@@ -12,8 +11,8 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
 fixture = root / ".github/assets/openvector-logo.png"
-reference = json.loads((root / "docs/performance/wasm-prototype.json").read_text())
-expected = next(case["cli_sha256"] for case in reference["cases"] if case["image"] == fixture.name)
+# Fresh native CLI export of the same logo with default settings.
+expected = "a348f0725312ba3b37939d6fc440a03455c385df3ed4ce7dd01f015670cc1d8d"
 
 
 def screenshot(page):

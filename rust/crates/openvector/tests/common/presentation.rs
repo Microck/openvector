@@ -49,11 +49,81 @@ pub fn application_svg_fixture(bytes: &[u8]) -> Vec<u8> {
     output.into_bytes()
 }
 
+pub fn assert_captured_svg(actual: &[u8], expected: &[u8], label: &str) {
+    use std::process::{Command, Stdio};
+    if !expected.starts_with(b"<?xml") {
+        assert_eq!(actual, expected, "{label}");
+        return;
+    }
+    let helper = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers/document-svg.mjs");
+    let mut child = Command::new("node").arg(helper).stdin(Stdio::piped()).spawn().unwrap();
+    serde_json::to_writer(child.stdin.take().unwrap(), &(std::str::from_utf8(actual).unwrap(), std::str::from_utf8(expected).unwrap())).unwrap();
+    assert!(child.wait().unwrap().success(), "{label}");
+}
+
 type Field = (u16, String);
 type Record = Vec<Field>;
 
 fn dxf_reference(code: u16) -> bool {
     (330..=369).contains(&code) || (390..=399).contains(&code) || (480..=481).contains(&code) || code == 1005
+}
+
+/// Project the one intentional change to a native capture: remove repeated
+/// layers, their allocated handles, and the corresponding table count.
+pub fn assert_captured_dxf(actual: &[u8], expected: &[u8], context: &str) {
+    if actual == expected { return; }
+    let lines: Vec<_> = std::str::from_utf8(expected).unwrap().lines().collect();
+    let (fields, remainder) = lines.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    let mut declarations: BTreeMap<&str, &[[&str; 2]]> = BTreeMap::new();
+    let mut omitted = Vec::new();
+    let mut removed_handles = Vec::new();
+    let mut count_at = None;
+    for (start, field) in fields.iter().enumerate() {
+        if field[0].trim() != "0" || !matches!(field[1], "TABLE" | "LAYER") { continue; }
+        let end = (start + 1..fields.len()).find(|&i| fields[i][0].trim() == "0").unwrap();
+        let record = &fields[start..end];
+        let name = record.iter().find(|f| f[0].trim() == "2").unwrap()[1];
+        if field[1] == "TABLE" {
+            if name == "LAYER" {
+                count_at = record.iter().position(|f| f[0].trim() == "70").map(|i| start + i);
+            }
+        } else if let Some(&original) = declarations.get(name) {
+            let is_property = |f: &&[&str; 2]| f[0].trim() != "5";
+            assert!(original.iter().filter(is_property).eq(record.iter().filter(is_property)),
+                "{context}: repeated layer properties");
+            let handle = record.iter().find(|f| f[0].trim() == "5").unwrap()[1];
+            removed_handles.push(u64::from_str_radix(handle, 16).unwrap());
+            omitted.push(start..end);
+        } else {
+            declarations.insert(name, record);
+        }
+    }
+    assert!(!omitted.is_empty(), "{context}: different DXF without a repeated layer");
+    removed_handles.sort_unstable();
+    let mut ranges = omitted.iter().peekable();
+    let mut projected = String::new();
+    for (i, [code, value]) in fields.iter().copied().enumerate() {
+        if ranges.peek().is_some_and(|r| i == r.end) { ranges.next(); }
+        if ranges.peek().is_some_and(|r| r.contains(&i)) { continue; }
+        let group = code.trim().parse::<u16>().unwrap();
+        let value = if Some(i) == count_at {
+            (value.parse::<usize>().unwrap() - omitted.len()).to_string()
+        } else if (group == 5 || dxf_reference(group))
+            && !(i > 0 && fields[i - 1][1] == "$HANDSEED")
+        {
+            let handle = u64::from_str_radix(value, 16).unwrap();
+            let offset = removed_handles.partition_point(|&h| h < handle);
+            if offset == 0 { value.to_owned() } else { format!("{:X}", handle - offset as u64) }
+        } else {
+            value.to_owned()
+        };
+        projected.push_str(code);
+        projected.push_str("\r\n");
+        projected.push_str(&value);
+        projected.push_str("\r\n");
+    }
+    assert!(actual == projected.as_bytes(), "{context}: DXF differs after removing duplicate layers");
 }
 
 fn dxf_drawing(bytes: &[u8]) -> (Vec<Record>, BTreeMap<String, Record>, Vec<Record>) {

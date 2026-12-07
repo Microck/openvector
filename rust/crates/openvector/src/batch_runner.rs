@@ -66,7 +66,7 @@ impl BatchRunner {
                     let encoded=std::fs::read(absolute(&root,&file.filename)).map_err(|e|e.to_string())?;
                     let decoded=crate::image_input::decode_image(&encoded).map_err(|e|e.to_string())?;
                     decoded_source=Some((decoded.format,decoded.has_alpha));
-                    Ok(DocumentSource{width:decoded.width,height:decoded.height,bgra:decoded.bgra,has_alpha:decoded.has_alpha,shadow_control:metadata.shadow_control as f64})
+                    Ok(DocumentSource{width:decoded.width,height:decoded.height,bgra:decoded.bgra,has_alpha:decoded.has_alpha,shadow_control:metadata.shadow_control as f64,jpeg_block_span:decoded.jpeg_block_span})
                 });
                 let state=self.document.snapshot();
                 if let Some(observe)=observer.borrow_mut().as_deref_mut(){observe(&BatchEvent{index,filename:&file.filename,stage:"load",state:&state,progress:None,source:if loaded.is_ok(){decoded_source}else{None},palette_count:None})?;}

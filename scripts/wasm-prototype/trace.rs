@@ -1,7 +1,6 @@
 use openvector::{
     document_controls::DocumentSettings, export_options::ExportOptions, image_document::ImageDocument,
-    image_input,
-    palette::CoreSession, svg::export_svg, vector_output::VectorOutputInput,
+    image_input, palette::CoreSession,
 };
 #[cfg(target_os = "emscripten")]
 use openvector::export_options::ExportOptionsError;
@@ -25,15 +24,8 @@ fn open(
         || image_input::resolve_image_filename(&format!(".{}", image.format)),
         image_input::resolve_image_filename,
     );
-    let (width, height) = (image.width, image.height);
     let mut document = ImageDocument::new(CoreSession::default());
-    document.set_source(
-        width,
-        height,
-        &image.bgra,
-        image.has_alpha,
-        meta.shadow_control as f64,
-    )?;
+    document.set_decoded_source(&image, meta.shadow_control as f64)?;
     if shrink && document.shrink_source() {
         let original = &document.state().original;
         image.width = original.width;
@@ -54,22 +46,7 @@ fn open(
 }
 
 fn render(document: &ImageDocument, options: ExportOptions) -> Result<String, String> {
-    let source = &document.state().source;
-    let (width, height) = (source.width, source.height);
-    let geometry = document
-        .presentation_geometry()
-        .ok_or("Missing fitted geometry")?;
-    let hidden: Vec<i64> = document
-        .background_state()
-        .hidden_regions
-        .iter()
-        .map(|&id| id as i64)
-        .collect();
-    let mut input = VectorOutputInput::new(&geometry, width as i64, height as i64);
-    input.layout = options.layout;
-    input.thin_stroke = options.thin_stroke;
-    input.hidden_regions = &hidden;
-    export_svg(&input).map_err(|e| e.to_string())
+    document.export_svg(&options)
 }
 
 // Emscripten's in-memory filesystem keeps user images inside the worker.

@@ -443,7 +443,7 @@ impl OpenVectorApp {
         value["count"] = json!(self.color_count);
         if self.workflows.palette.customized { value["paletteEncoding"] = json!("straight"); }
         value["recommendedBackgroundMode"] = json!(self.workflows.recommended_background_mode);
-        value["extension"] = json!(self.document.as_ref().and_then(|doc| doc.filename.extension()).and_then(|ext| ext.to_str()).unwrap_or(""));
+        value["extension"] = json!(self.document.as_ref().map(|doc| openvector::image_input::resolve_image_filename(&doc.filename.to_string_lossy()).extension).unwrap_or_default());
         value
     }
     fn export_options(&self) -> Value {
@@ -472,11 +472,8 @@ impl OpenVectorApp {
             if !self.transparency_initialized[mode] {
                 self.transparency_initialized[mode] = true;
                 self.transparency_initialized[1 - mode] = false;
-                let flatten = !self.settings.advanced && self.settings.category == 1
-                    && self.document.as_ref().is_some_and(|document| document.source_alpha_type == 1);
-                self.settings.background_mode = i32::from(flatten);
-                self.settings.background = [1.0, 1.0, 1.0, i32::from(flatten) as f32];
-                self.workflows.recommended_background_mode = if self.settings.advanced { -1 } else { i32::from(flatten) };
+                self.settings.preserve_source_transparency();
+                self.workflows.recommended_background_mode = if self.settings.advanced { -1 } else { 0 };
                 self.persist(cx);
             }
         }

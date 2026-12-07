@@ -1,4 +1,5 @@
 #[path="../../openvector/tests/common/mod.rs"] mod common;
+#[path="../../openvector/tests/editor_support/mod.rs"] mod editor_support;
 use serde_json::{json,Value};
 use std::{path::{Path,PathBuf},process::{Command,Output,Stdio},io::Write,sync::atomic::{AtomicU64,Ordering}};
 struct Directory(PathBuf);
@@ -23,11 +24,23 @@ fn reject_stdin(root:&Path,args:&[&str],stdin:&[u8],diagnostic:&str){
 fn success(output:&Output){assert_eq!(output.status.code(),Some(0),"{}",String::from_utf8_lossy(&output.stderr));assert!(output.stderr.is_empty(),"{}",String::from_utf8_lossy(&output.stderr));}
 fn failure(output:&Output,diagnostic:&str){assert_eq!(output.status.code(),Some(1));assert!(output.stdout.is_empty());assert!(String::from_utf8_lossy(&output.stderr).contains(diagnostic),"{}",String::from_utf8_lossy(&output.stderr));}
 fn automatic()->(Vec<u8>,Value){let row=common::read_ndjson("document-automatic-reference.ndjson.gz").into_iter().find(|r|r["id"]=="native-gui-clean-session").unwrap();let bytes=common::b64(row["inputs"]["ambivalence-gui-square.bmp"].as_str().unwrap());let state=row["steps"].as_array().unwrap().iter().find(|r|r["action"]=="auto").unwrap()["expected"]["state"].clone();(bytes,state)}
-fn svg(state:&Value,hidden:&[i64])->Vec<u8>{let geometry=openvector::contour_fitting::FittedGeometry::from_json(&state["fittedGeometry"]).unwrap();let mut input=openvector::vector_output::VectorOutputInput::new(&geometry,state["segmentation"]["width"].as_i64().unwrap(),state["segmentation"]["height"].as_i64().unwrap());input.hidden_regions=hidden;input.layout=openvector::export_options::Layout::GroupedCutouts;openvector::svg::export_svg(&input).unwrap().into_bytes()}
+
 #[test]
 fn vectorize_native_geometry_stdin_output_protection_and_bitmaps(){
-    let directory=Directory::new();let root=&directory.0;let (bytes,state)=automatic();std::fs::write(root.join("input image.bmp"),&bytes).unwrap();let expected=svg(&state,&[]);
-    let output=invoke(root,&["vectorize","input image.bmp"],None);success(&output);assert_eq!(output.stdout,expected);
+    let directory=Directory::new();let root=&directory.0;let (bytes,state)=automatic();std::fs::write(root.join("input image.bmp"),&bytes).unwrap();let decoded=openvector::image_input::decode_image(&bytes).unwrap();
+    let mut document=openvector::palette::CoreSession::default().create_document();
+    document.set_source(decoded.width,decoded.height,&decoded.bgra,decoded.has_alpha,0.0).unwrap();
+    let mut controls=editor_support::clean_startup_profile();
+    controls["extension"]=json!(".bmp");
+    let traced=document.run_automatic(&controls).unwrap();
+    let fit=&traced.state.fitting.as_ref().unwrap().geometry;
+    editor_support::compare_reviewed_geometry("clean-observer", "fittedGeometry", &fit.to_json(), &state["fittedGeometry"]);
+    let mut application=openvector::vector_output::VectorOutputInput::new(fit,16,16);
+    application.layout=openvector::export_options::Layout::GroupedCutouts;
+    let captured_svg=openvector::svg::export_document_svg(&application).unwrap().into_bytes();
+    let output=invoke(root,&["vectorize","input image.bmp"],None);success(&output);let expected=output.stdout;
+    let mut differing_formats=Vec::new();
+    if expected!=captured_svg { differing_formats.push("default SVG"); }
     let output=invoke(root,&["vectorize","-","--filename","square.bmp"],Some(&bytes));success(&output);assert_eq!(output.stdout,expected);
     reject_stdin(root,&["vectorize","-"],&bytes,"--filename");failure(&invoke(root,&["vectorize","input image.bmp","--filename","square.bmp"],None),"only valid with stdin");
     success(&invoke(root,&["vectorize","-o","result.SVG","input image.bmp"],None));assert_eq!(std::fs::read(root.join("result.SVG")).unwrap(),expected);
@@ -55,21 +68,29 @@ fn vectorize_native_geometry_stdin_output_protection_and_bitmaps(){
     let palette=state["segmentation"]["palette"].as_array().unwrap().iter().map(|v|v.as_f64().unwrap() as f32).collect::<Vec<_>>();
     for format in ["svg","pdf","ai","eps","dxf"]{
         let output=invoke(root,&["vectorize","input image.bmp","--format",format],None);success(&output);
-        let expected=match format{
-            "svg"=>openvector::svg::export_svg(&vector).unwrap().into_bytes(),
-            "pdf"=>openvector::pdf::export_pdf(&vector).unwrap(),
-            "ai"=>openvector::ai::export_ai(&vector).unwrap().into_bytes(),
-            "eps"=>{let text=std::str::from_utf8(&output.stdout).unwrap();let dates=text.lines().filter_map(|line|line.strip_prefix("%%CreationDate: ")).collect::<Vec<_>>();assert_eq!(dates.len(),1);openvector::eps::export_eps(&vector,&openvector::eps::EpsOptions{compact:false,creation_date:Some(dates[0].into())}).unwrap().into_bytes()},
-            _=>openvector::dxf::export_dxf(&vector,&palette,openvector::dxf::DxfCurveMode::DenseLines).unwrap().into_bytes()
-        };assert_eq!(output.stdout,expected,"{format}");
+        let render = |vector: &openvector::vector_output::VectorOutputInput<'_>| match format {
+            "svg"=>openvector::svg::export_document_svg(vector).unwrap().into_bytes(),
+            "pdf"=>openvector::pdf::export_pdf(vector).unwrap(),
+            "ai"=>openvector::ai::export_ai(vector).unwrap().into_bytes(),
+            "eps"=>{let text=std::str::from_utf8(&output.stdout).unwrap();let dates=text.lines().filter_map(|line|line.strip_prefix("%%CreationDate: ")).collect::<Vec<_>>();assert_eq!(dates.len(),1);openvector::eps::export_eps(vector,&openvector::eps::EpsOptions{compact:false,creation_date:Some(dates[0].into())}).unwrap().into_bytes()},
+            _=>openvector::dxf::export_dxf(vector,&palette,openvector::dxf::DxfCurveMode::DenseLines).unwrap().into_bytes()
+        };
+        if output.stdout != render(&application) { differing_formats.push(format); }
+        let expected = render(&vector);
         let mut request=json!({"geometry":state["fittedGeometry"],"width":16,"height":16,"palette":palette,"layout":"grouped-cutouts"});
         if format=="eps"{request["creationDate"]=json!(std::str::from_utf8(&expected).unwrap().lines().find_map(|line|line.strip_prefix("%%CreationDate: ")).unwrap());}
         let low_level=invoke(root,&[&format!("export-{format}"),"-"],Some(&serde_json::to_vec(&request).unwrap()));success(&low_level);
+        let expected = if format == "svg" {
+            openvector::svg::export_svg(&vector).unwrap().into_bytes()
+        } else {
+            expected
+        };
         assert_eq!(low_level.stdout,expected,"low-level {format}");
     }
     for format in ["bmp","png","jpeg","tiff"]{let output=invoke(root,&["vectorize","input image.bmp","--format",format,"--scale","2"],None);success(&output);let image=openvector::image_input::decode_image(&output.stdout).unwrap();assert_eq!((image.width,image.height),(32,32));}
     for (args,error) in [(vec!["vectorize","input image.bmp","--scale","2"],"only to bitmap"),(vec!["vectorize","input image.bmp","--format","png","--flatten"],"only to non-PNG"),(vec!["vectorize","input image.bmp","--format","png","--scale","0"],"positive finite")]{failure(&invoke(root,&args,None),error);}
     for plan in ["{","{}","[null]","[{\"action\":\"unknown\"}]","[{\"settings\":{\"smothness\":9}}]"]{std::fs::write(root.join("plan.json"),plan).unwrap();std::fs::write(root.join("protected.svg"),b"keep").unwrap();let failed=invoke(root,&["vectorize","input image.bmp","--edits","plan.json","-o","protected.svg","--force"],None);assert_eq!(failed.status.code(),Some(1));assert!(failed.stdout.is_empty());assert_eq!(std::fs::read(root.join("protected.svg")).unwrap(),b"keep");}
+    assert!(differing_formats.is_empty(), "Application exports differ from reviewed fitted geometry: {differing_formats:?}");
 }
 
 // App editing uses straight RGB before refitting, unlike the historical raw
@@ -155,6 +176,27 @@ fn batch_real_failures_duplicates_overwrite_and_cancel(){
     let result=invoke(root,&["batch","good.bmp","--output-dir","out","--format","svg","--overwrite","cancel"],None);assert_eq!(result.status.code(),Some(130));let summary:Value=serde_json::from_slice(&result.stdout).unwrap();assert_eq!(summary["status"],"cancelled");assert_eq!(std::fs::read(root.join("out/good.svg")).unwrap(),before);
     let result=invoke(root,&["batch","good.bmp","--output-dir","missing","--format","svg"],None);assert_eq!(result.status.code(),Some(1));assert!(!root.join("missing").exists());let summary:Value=serde_json::from_slice(&result.stdout).unwrap();assert_eq!(summary["files"][0]["status"],"failed-save");
 }
+#[test]
+fn grouped_dxf_uses_one_layer_per_rounded_color() {
+    let directory = Directory::new();
+    let reference = common::read_json("ai-cli-reference.json");
+    let mut request = reference["cases"][0]["input"].clone();
+    let bgra = request["geometry"]["regions"][0]["bgra"].as_array().unwrap();
+    let color: Vec<f64> = bgra.iter().map(|v| v.as_u64().unwrap() as f64 / 255.0).collect();
+    request["layout"] = json!("grouped-cutouts");
+    request["palette"] = json!(color);
+    let export = |input: &Value| {
+        let file = invoke(&directory.0, &["export-dxf", "-"], Some(&serde_json::to_vec(input).unwrap()));
+        success(&file);
+        file.stdout
+    };
+    let expected = export(&request);
+    let mut duplicate = color;
+    duplicate[0] += 0.1 / 255.0;
+    request["palette"].as_array_mut().unwrap().extend(duplicate.into_iter().map(Value::from));
+    assert_eq!(export(&request), expected);
+}
+
 #[test]
 fn help_and_numeric_stdin_contract(){let directory=Directory::new();let root=&directory.0;for args in [vec!["--help"],vec!["vectorize","--bogus","--help"],vec!["help","profiles"],vec!["batch","--help"],vec!["--version"]]{success(&invoke(root,&args,None));}
     let output=invoke(root,&["fill","-","0","2"],Some(br#"{"width":2,"height":2,"segments":[0,1,0,1]}"#));success(&output);assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap(),json!({"width":2,"height":2,"segments":[2,1,2,1]}));

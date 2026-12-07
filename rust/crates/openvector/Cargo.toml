@@ -7,16 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rustfft = { version = "=6.4.1", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = { version = "1", features = ["derive"] }
 num-bigint = "0.4"
 num-traits = "0.2"
 flate2 = "1"
 libc = "0.2"
+libm = "0.2"
+lyon_geom = "1"
 tempfile = "3"
 
 [build-dependencies]
 cc = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
 
 [dev-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }

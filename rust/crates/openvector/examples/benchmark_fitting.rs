@@ -74,7 +74,7 @@ fn fitted_hash(g: &FittedGeometry) -> String {
     format!("{:x}",h.finalize())
 }
 fn snapshot_hash(s: &FitterSnapshot) -> String {
-    let g=FittedGeometry { cubic_storage_slots:s.cubic_storage_slots,cubics:s.cubics.clone(),nodes:s.nodes.clone(),regions:s.regions.clone() };
+    let g=FittedGeometry { layers: None, cubic_storage_slots:s.cubic_storage_slots,cubics:s.cubics.clone(),nodes:s.nodes.clone(),regions:s.regions.clone() };
     let mut h=Sha256::new(); h.update(fitted_hash(&g)); u(&mut h,s.cubic_availability.len());h.update(&s.cubic_availability);
     for r in &s.regions { u(&mut h,r.boundary.len());for b in &r.boundary {for &n in b {i(&mut h,n as i64);}} }
     format!("{:x}",h.finalize())

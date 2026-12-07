@@ -110,7 +110,7 @@ fn palette_feature_assembly_matches_every_original_double_bit_and_native_fatal_c
         let id = frame["input"]["id"].as_str().unwrap();
         if !frame["expectedFault"].is_null() {
             assert_eq!(frame["expectedFault"], json!({ "code": "0xc0000005", "instruction": "0x48cac2", "stage": 13 }));
-            assert!(built.unwrap_err().contains("Automatic color selection has no histogram peaks"), "{id}");
+            assert_eq!(built.unwrap()[36..38], [0.0, 0.0], "{id}");
             fatal_cases += 1;
         } else {
             let features = built.unwrap();

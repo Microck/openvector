@@ -54,11 +54,11 @@ fn component_samples(c: &JpegComponent, width: usize, height: usize, max_h: usiz
     Ok(output)
 }
 #[derive(Debug, Clone)]
-pub struct JpegSamples { pub width: usize, pub height: usize, pub planes: Vec<Vec<u8>>, pub jfif: Option<Jfif>, pub adobe: Option<Adobe>, pub component_ids: Vec<u8> }
+pub struct JpegSamples { pub block_span: usize, pub width: usize, pub height: usize, pub planes: Vec<Vec<u8>>, pub jfif: Option<Jfif>, pub adobe: Option<Adobe>, pub component_ids: Vec<u8> }
 pub fn read_jpeg_samples(encoded: &[u8]) -> Result<JpegSamples, InputError> {
     let f = read_jpeg_coefficients(encoded)?;
     let planes = f.components.iter().map(|c| component_samples(c, f.width, f.height, f.max_h, f.max_v)).collect::<Result<Vec<_>, _>>()?;
-    Ok(JpegSamples { width: f.width, height: f.height, planes, jfif: f.jfif, adobe: f.adobe, component_ids: f.components.iter().map(|c| c.id).collect() })
+    Ok(JpegSamples { block_span: 8 * f.max_h.max(f.max_v), width: f.width, height: f.height, planes, jfif: f.jfif, adobe: f.adobe, component_ids: f.components.iter().map(|c| c.id).collect() })
 }
 pub fn convert_jpeg_ycbcr(planes: &mut [Vec<u8>]) {
     for pixel in 0..planes[0].len() {
@@ -69,7 +69,7 @@ pub fn convert_jpeg_ycbcr(planes: &mut [Vec<u8>]) {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JpegPixels { pub width: usize, pub height: usize, pub bgra: Vec<u8>, pub color_space: u8, pub black: Option<Vec<u8>> }
+pub struct JpegPixels { pub block_span: usize, pub width: usize, pub height: usize, pub bgra: Vec<u8>, pub color_space: u8, pub black: Option<Vec<u8>> }
 pub fn decode_jpeg_pixels(encoded: &[u8]) -> Result<JpegPixels, InputError> {
     let mut frame = read_jpeg_samples(encoded)?;
     if ![1,3,4].contains(&frame.planes.len()) { return fail("Unsupported JPEG component count."); }
@@ -84,9 +84,9 @@ pub fn decode_jpeg_pixels(encoded: &[u8]) -> Result<JpegPixels, InputError> {
         out.copy_from_slice(&[blue,green,red,255]);
         if cmyk { if !ycc { for c in &mut out[..3] { *c = 255 - *c; } } frame.planes[3][pixel] = 255 - frame.planes[3][pixel]; }
     }
-    Ok(JpegPixels { width: frame.width, height: frame.height, bgra, color_space: if cmyk { 12 } else { 1 }, black: if cmyk { frame.planes.pop() } else { None } })
+    Ok(JpegPixels { block_span: frame.block_span, width: frame.width, height: frame.height, bgra, color_space: if cmyk { 12 } else { 1 }, black: if cmyk { frame.planes.pop() } else { None } })
 }
 pub fn decode_jpeg(encoded: &[u8]) -> Result<DecodedImage, InputError> {
     let mut p = decode_jpeg_pixels(encoded)?; if let Some(black) = &p.black { normalize_cmyk_pixels(&mut p.bgra, black); }
-    Ok(DecodedImage { width: p.width, height: p.height, bgra: p.bgra, has_alpha: false, format: "jpeg" })
+    Ok(DecodedImage { width: p.width, height: p.height, bgra: p.bgra, has_alpha: false, format: "jpeg", jpeg_block_span: Some(p.block_span) })
 }

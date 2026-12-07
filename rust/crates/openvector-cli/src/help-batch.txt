@@ -8,7 +8,7 @@ Convert multiple images with shared basic or advanced settings and one export fo
                                 document processing controls (see below).
       --profile <name>          Apply saved advanced settings after --settings.
       --profiles-file <path>    Explicit profile storage (required with --profile).
-      --layout <mode>           stacked, cutouts or grouped-cutouts (default).
+      --layout <mode>           stacked (default), cutouts or grouped-cutouts.
       --thin-stroke             Add the original thin shape outlines.
       --compact                Use compact EPS operators.
       --dxf-mode <mode>         splines, sparse-lines or dense-lines (default).

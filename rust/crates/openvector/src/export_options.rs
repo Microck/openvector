@@ -31,7 +31,7 @@ impl CurveMode {
 pub struct ExportOptions { pub layout: Layout, pub thin_stroke: bool, pub compact: bool, pub curve_mode: CurveMode }
 
 impl Default for ExportOptions {
-    fn default() -> Self { Self { layout: Layout::GroupedCutouts, thin_stroke: false, compact: false, curve_mode: CurveMode::DenseLines } }
+    fn default() -> Self { Self { layout: Layout::Stacked, thin_stroke: false, compact: false, curve_mode: CurveMode::DenseLines } }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

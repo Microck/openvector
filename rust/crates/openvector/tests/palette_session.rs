@@ -38,7 +38,7 @@ fn native_automatic_sessions_keep_scores_features_and_fatal_random_effects(){
             assert_eq!(generator.random_state(),candidate["randomState"].as_u64().unwrap() as u32);generated+=1;
         }
         let analysis=session.analyze_color_counts(&bgra,controls);fault=frame.get("expectedFault").is_some_and(|v|!v.is_null()&&v!=&Value::Bool(false));
-        if fault{assert!(analysis.unwrap_err().contains("Automatic color selection has no histogram peaks"))}
+        if fault{assert_eq!(analysis.unwrap().features[36..38], [0.0, 0.0])}
         else{
             let analysis=analysis.unwrap();
             assert_eq!(analysis.peak_weights.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>(),joined_hex(&frame["peakWeightBits"]));

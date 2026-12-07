@@ -128,4 +128,6 @@ pub struct DecodedImage {
     pub bgra: Vec<u8>,
     pub has_alpha: bool,
     pub format: &'static str,
+    /// Long side of the encoded JPEG MCU, retained for partition evidence.
+    pub jpeg_block_span: Option<usize>,
 }

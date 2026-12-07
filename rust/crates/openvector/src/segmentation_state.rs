@@ -4,6 +4,13 @@ use serde_json::Value;
 use crate::region_data::Raster;
 use crate::segmentation::{ProgressUpdate,segment_with_moments};
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub(crate) enum PaintSelection {
+    #[default]
+    Configured,
+    Local,
+}
+
 static PROGRESS:LazyLock<Value>=LazyLock::new(||serde_json::from_str(include_str!("../../../../src/segmentation-progress-data.json")).expect("checked-in segmentation progress data"));
 #[derive(Debug,Clone,PartialEq)]
 pub struct SegmentationSnapshot {
@@ -21,7 +28,10 @@ impl SegmentationState {
     pub fn snapshot(&self)->&SegmentationSnapshot {&self.state}
     pub fn into_snapshot(self)->SegmentationSnapshot {self.state}
     pub fn run(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
-        let profile=format!("segmentation-{}-{}",if palette.is_some(){"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
+        self.run_with_paints(raster,parameters,palette,PaintSelection::Configured,None,on_progress)
+    }
+    pub(crate) fn run_with_paints(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,selection:PaintSelection,jpeg_partition:Option<&crate::jpeg_partition::PartitionProposal>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
+        let profile=format!("segmentation-{}-{}",if palette.is_some() && selection==PaintSelection::Configured{"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
         let ranges=&PROGRESS["profiles"][&profile];let mut previous=None;
         let state=&mut self.state;
         let mut checkpoint=|phase:i32,substep:i32,counter:i32,updated:ProgressUpdate<'_>|->Result<(),String>{
@@ -33,7 +43,10 @@ impl SegmentationState {
             on_progress(SegmentationProgress{phase,substep,counter,fraction,percent:(fraction*100.0+0.5).floor() as i32,minimum_pixels:updated.minimum_pixels},state)
         };
         checkpoint(2,-1,0,ProgressUpdate::default())?;
-        segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?;
+        match selection {
+            PaintSelection::Configured => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
+            PaintSelection::Local => crate::segmentation::segment_local(raster,parameters,palette,jpeg_partition,Some(&mut checkpoint))?,
+        };
         Ok(&self.state)
     }
 }

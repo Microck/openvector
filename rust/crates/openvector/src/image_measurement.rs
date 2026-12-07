@@ -52,6 +52,10 @@ impl ContourImageModel {
         Ok(self.kernel.snapshot(gradient))
     }
 
+    pub(crate) fn into_rendered_colors(self, positions: &[f64]) -> Result<Vec<f32>, InputError> {
+        self.kernel.into_rendered_colors(positions)
+    }
+
     /// `readImageKernel`: the trusted kernel for a geometry with matching topology.
     pub fn read_kernel(&mut self, geometry: &Geometry) -> Result<&mut ImageKernel, InputError> {
         let k = &self.kernel;

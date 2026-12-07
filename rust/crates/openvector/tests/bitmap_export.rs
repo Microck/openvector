@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 fn rectangle(color: [u8; 4]) -> FittedGeometry {
     FittedGeometry {
+        layers: None,
         cubic_storage_slots: 0,
         cubics: Vec::new(),
         nodes: [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]].map(|[x, y]| FitNode { x, y, kind: 0, cubic: -1 }).to_vec(),

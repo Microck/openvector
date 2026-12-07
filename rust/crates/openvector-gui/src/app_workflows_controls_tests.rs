@@ -74,7 +74,8 @@ fn batch_selection_results_and_retry_use_real_runner(cx: &mut gpui::TestAppConte
         assert!(result.files[1].error.is_some());
         assert_eq!(result.files.iter().map(|file| &file.filename).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>());
         assert_eq!(app.batch_queue.snapshot().queue.iter().map(|file| &file.filename).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>());
-        assert!(std::fs::read(directory.0.join("valid.svg")).unwrap().starts_with(b"<?xml"));
+        let exported = std::fs::read_to_string(directory.0.join("valid.svg")).unwrap();
+        assert!(exported.starts_with("<svg ") && exported.trim_end().ends_with("</svg>"));
         assert_eq!(std::fs::read(&skipped_output).unwrap(), b"keep existing");
         std::fs::write(&invalid, &bytes).unwrap();
         app.dispatch(Action::BatchStart, window, cx);
@@ -83,7 +84,7 @@ fn batch_selection_results_and_retry_use_real_runner(cx: &mut gpui::TestAppConte
         let result = app.workflows.batch_result.as_ref().unwrap();
         assert_eq!((result.converted, result.failed, result.skipped), (1, 0, 2));
         assert_eq!(result.files.iter().map(|file| file.status.as_str()).collect::<Vec<_>>(), ["skipped", "written", "skipped"]);
-        assert!(std::fs::read(directory.0.join("invalid.svg")).unwrap().starts_with(b"<?xml"));
+        assert_eq!(std::fs::read_to_string(directory.0.join("invalid.svg")).unwrap(), exported);
         assert_eq!(std::fs::read(&skipped_output).unwrap(), b"keep existing");
     });
 }
