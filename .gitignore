@@ -140,3 +140,6 @@ __pycache__/
 /test/fixtures/unweighted-diagonal-segmentation-reference.json
 /test/fixtures/unweighted-segmentation-reference.json
 /test/fixtures/weighted-score-reference.json
+
+# Wrangler writes local deploy caches here.
+.wrangler/
