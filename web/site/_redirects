@@ -1,2 +1,7 @@
 # The editor briefly lived at /app/ after launch; keep old links working.
 /app/* /editor/:splat 301
+
+# Naver blog posts glue their "[출처] ... | 작성자 ..." footer onto our links, so visitors
+# land on paths like "/editor [출처] ..." or "/ editor/". Send them to the editor.
+/%20editor/* /editor/ 301
+/editor%20* /editor/ 301
