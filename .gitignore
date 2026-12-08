@@ -31,6 +31,7 @@ __pycache__/
 !/tools/package-windows.mjs
 !/tools/windows-installer.nsi
 !/tools/package-release-source.sh
+!/tools/sign-notarize-macos.sh
 !/tools/check-desktop-package.mjs
 !/tools/check-npm-package.mjs
 !/tools/rust-std-licenses.json
