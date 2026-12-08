@@ -177,6 +177,32 @@ jobs:
           mkdir ../extracted
           tar -xzf ../dist/*-candidate.tar.gz -C ../extracted
           node tools/check-desktop-package.mjs ../extracted/OpenVector.app/Contents/MacOS/openvector-gui "$CARGO_TARGET_DIR/$TARGET/release/openvector"
+      - name: Sign, package, and notarize macOS DMG
+        if: matrix.platform == 'macos'
+        working-directory: source
+        shell: bash
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "${APPLE_DEVELOPER_ID_P12:-}" ]; then
+            echo "Skipping macOS Developer ID signing and notarization (APPLE_DEVELOPER_ID_P12 secret not set)."
+            exit 0
+          fi
+          version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
+          bash tools/sign-notarize-macos.sh \
+            ../extracted/OpenVector.app \
+            "../dist/openvector-$version-macos-$ARCHITECTURE.dmg" \
+            "$ARCHITECTURE" \
+            "$CARGO_TARGET_DIR/$TARGET/release/openvector"
       - name: Preserve package and diagnostic artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
