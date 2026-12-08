@@ -11,7 +11,7 @@ Dates are the GitHub release publication dates in UTC.
 ### Added
 
 - Add the `openvector-wasm` npm package for tracing images into SVG in a browser or worker.
-- Add the OpenVector CLI agent skill (`skills/openvector`) and new website guides, about, and terms pages.
+- Add the OpenVector CLI agent skill (`skills/openvector`) and new website benchmark, guides, about, and terms pages.
 
 ### Changed
 

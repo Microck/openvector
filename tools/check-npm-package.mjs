@@ -14,9 +14,9 @@ const npm = (args) => execFileSync(process.execPath, [process.env.npm_execpath, 
   cwd: directory, stdio: 'inherit',
 });
 // Authored 8x8 BMP: a blue 4x4 square inside a red border. Expected SVG
-// includes the opaque blue backing path behind the hole in the red shape.
+// matches the default stacked output for OpenVector 0.2.0.
 const bitmap = 'Qk32AAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAADEDgAAxA4AAAAAAAAAAAAAAAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD//wAA/wAA/wAA/wAAAAD/AAD/AAD/AAD//wAA/wAA/wAA/wAAAAD/AAD/AAD/AAD//wAA/wAA/wAA/wAAAAD/AAD/AAD/AAD//wAA/wAA/wAA/wAAAAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/';
-const expected = '6b629448fb2884812f972942c361a9cccadcde211d7bd5199769b9c290f02e11';
+const expected = '9ef5b432d5cdf30df9404d62beeedc89e55473b12757097cfa4564aa0878703b';
 try {
   // npm otherwise searches ancestors for a project and can modify operator files.
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true }));
@@ -32,7 +32,7 @@ try {
     const document = new CoreSession().createDocument();
     document.setSource(readFileSync('input.bmp'), 'input.bmp');
     document.runAutomatic({ extension: '.bmp' });
-    const saved = document.saveVector('api.svg', { layout: 'grouped-cutouts' });
+    const saved = document.saveVector('api.svg', { layout: 'stacked' });
     assert.equal(saved.status, 0, JSON.stringify(saved));
   `], { cwd: directory, stdio: 'inherit' });
   npm(['exec', '--offline', '--', 'openvector', 'vectorize', 'input.bmp', '--output', 'cli.svg']);
