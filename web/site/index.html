@@ -249,6 +249,32 @@
   #cli .frame--split { position: relative; overflow: hidden; aspect-ratio: auto; height: 640px; }
   @media (max-width: 1023px) { #cli .frame--split { height: 520px; } }
   @media (max-width: 639px) { #cli .frame--split { height: 440px; } .shell { inset: 16px 0 0 16px; font-size: 12px; white-space: pre-wrap; } }
+  .bench { background: #1e1f23; border: 1px solid #3d3e45; border-radius: 12px; overflow: hidden; display: grid; }
+  .bench__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #2a2b30; }
+  .bench__head b { font-weight: 500; font-size: 14px; color: var(--p-ink); }
+  .bench__head span { color: var(--p-muted); font: 400 12px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .bench__legend { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 20px; border-bottom: 1px solid #2a2b30; font-size: 12px; color: var(--p-muted); }
+  .bench__legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .bench__legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .bench__legend .is-ov i { background: #2f6fec; }
+  .bench__legend .is-peer i { background: #525560; }
+  .bench__rows { display: grid; }
+  .bench__row { padding: 14px 20px; display: grid; gap: 8px; }
+  .bench__row + .bench__row { border-top: 1px solid #2a2b30; }
+  .bench__title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--p-ink); }
+  .bench__title small { color: var(--p-muted); font: 400 12px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .bench__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .bench__metric { display: grid; gap: 5px; }
+  .bench__metric-label { font: 400 11px/1.2 var(--font-mono); color: var(--p-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .bench__bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; font: 400 12px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .bench__track { height: 7px; border-radius: 4px; background: #141518; overflow: hidden; }
+  .bench__track i { display: block; height: 100%; border-radius: 4px; }
+  .bench__bar--ov .bench__track i { background: #2f6fec; }
+  .bench__bar--ov b { color: var(--p-ink); font-weight: 500; }
+  .bench__bar--peer .bench__track i { background: #525560; }
+  .bench__bar--peer span { color: var(--p-muted); }
+  .bench__foot { padding: 12px 20px; border-top: 1px solid #2a2b30; background: #17181b; color: var(--p-muted); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 639px) { .bench__pair { grid-template-columns: 1fr; gap: 10px; } .bench__head, .bench__legend, .bench__row, .bench__foot { padding-inline: 16px; } }
   .ad-slot { padding-block: 32px; }
   .ad-slot__label { margin: 0 0 8px; font-size: 12px; color: #8b8d93; text-align: center; }
   /* Show the slot only once Google reports a filled ad. Before approval Google never sets data-ad-status, so
@@ -275,6 +301,7 @@
     <nav class="nav__links" aria-label="Main">
       <div class="nav__item"><a class="nav__link" href="#compare">Editor</a></div>
       <div class="nav__item"><a class="nav__link" href="#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="/benchmark/">Benchmarks</a></div>
       <div class="nav__item"><a class="nav__link" href="#cli">CLI</a></div>
       <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
       <div class="nav__item"><a class="nav__link" href="/guides/">Guides</a></div>
@@ -435,6 +462,101 @@ Done processing images.</div>
         <img src="/sample.svg" width="48" height="48" alt="" loading="lazy">
         <img src="/sample.svg" width="128" height="128" alt="" loading="lazy">
         <img src="/sample.svg" width="400" height="400" alt="" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="benchmarks" aria-labelledby="bench-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-6">
+          <h2 id="bench-h">First on every vectorbench board</h2>
+          <p class="t-lead">OpenVector 0.2.0 ranks first in color accuracy (ΔE00) and structural similarity (SSIM) across all four vectorbench boards, covering 215 public and hidden images at default settings.</p>
+          <ul class="stack-2">
+            <li>Tested against ImageTracer.js, VTracer and AutoTrace in pinned Chromium</li>
+            <li>Public and hidden boards score both standard and high-resolution artwork</li>
+            <li>The single Public large timeout is counted in the published averages</li>
+          </ul>
+          <a class="link" href="/benchmark/">Read the full benchmark results</a>
+        </div>
+        <div class="span-6 start-7">
+          <div class="bench" role="region" aria-label="Vectorbench four-board results comparing OpenVector 0.2.0 with the next best engine">
+            <div class="bench__head">
+              <b>Vectorbench 4-board summary</b>
+              <span>v0.2.0 · 215 images</span>
+            </div>
+            <div class="bench__legend" aria-hidden="true">
+              <span class="is-ov"><i></i>OpenVector 0.2.0</span>
+              <span class="is-peer"><i></i>Next best engine</span>
+            </div>
+            <div class="bench__rows">
+              <div class="bench__row">
+                <div class="bench__title"><span>Public</span><small>101 images · vs ImageTracer.js</small></div>
+                <div class="bench__pair">
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:20.83%"></i></span><b>0.8334</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:69.78%"></i></span><span>2.7912</span></div>
+                  </div>
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">SSIM (higher is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.21%"></i></span><b>0.9721</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:87.59%"></i></span><span>0.8759</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bench__row">
+                <div class="bench__title"><span>Public large</span><small>42 images · vs VTracer</small></div>
+                <div class="bench__pair">
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:42.97%"></i></span><b>1.7188</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:76.32%"></i></span><span>3.0528</span></div>
+                  </div>
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">SSIM (higher is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:95.36%"></i></span><b>0.9536</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:90.74%"></i></span><span>0.9074</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bench__row">
+                <div class="bench__title"><span>Hidden</span><small>44 images · vs ImageTracer.js / VTracer</small></div>
+                <div class="bench__pair">
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:23.45%"></i></span><b>0.9380</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:74.62%"></i></span><span>2.9850</span></div>
+                  </div>
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">SSIM (higher is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.48%"></i></span><b>0.9748</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:88.59%"></i></span><span>0.8859</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bench__row">
+                <div class="bench__title"><span>Hidden large</span><small>28 images · vs ImageTracer.js / VTracer</small></div>
+                <div class="bench__pair">
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:14.49%"></i></span><b>0.5796</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:76.33%"></i></span><span>3.0534</span></div>
+                  </div>
+                  <div class="bench__metric">
+                    <span class="bench__metric-label">SSIM (higher is better)</span>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.18%"></i></span><b>0.9718</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:89.91%"></i></span><span>0.8991</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="bench__foot">
+              <span>ΔE00 bars scaled 0 to 4; SSIM 0 to 1.</span>
+              <span>OpenVector maintains vectorbench.</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
