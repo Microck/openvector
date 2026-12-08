@@ -24,6 +24,7 @@ Key facts:
 - [Vector file formats compared](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, stacked vs cutout layouts
 - [Command line and Node.js guide](https://openvector.app/command-line/): npm package, vectorize, batch, settings and the Node API
 - [About OpenVector](https://openvector.app/about/): who makes it, privacy, funding and contact
+- [Benchmark results](https://openvector.app/benchmark/): vectorbench scores (mean ΔE00 and SSIM) on four image boards against VTracer, ImageTracer.js and AutoTrace, with method and per-image public results
 - [Desktop downloads](https://github.com/Microck/openvector/releases/latest): Windows, macOS and Linux packages
 
 ## Developers
