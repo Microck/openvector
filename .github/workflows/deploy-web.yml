@@ -65,7 +65,7 @@ jobs:
           curl --fail --location --retry 3 \
             "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz.sha256sum" \
             -o wasm-bindgen.sha256
-          sed "s@wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz@wasm-bindgen.tar.gz@" wasm-bindgen.sha256 | sha256sum -c -
+          awk '{print $1 "  wasm-bindgen.tar.gz"}' wasm-bindgen.sha256 | sha256sum -c -
           tar -xzf wasm-bindgen.tar.gz
           rm wasm-bindgen.tar.gz wasm-bindgen.sha256
 
