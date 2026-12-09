@@ -60,12 +60,12 @@ jobs:
           tar -xzf wasi-sdk.tar.gz
           rm wasi-sdk.tar.gz
           curl --fail --location --retry 3 \
-            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
             -o wasm-bindgen.tar.gz
           curl --fail --location --retry 3 \
-            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz.sha256sum" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz.sha256sum" \
             -o wasm-bindgen.sha256
-          sed "s@wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz@wasm-bindgen.tar.gz@" wasm-bindgen.sha256 | sha256sum -c -
+          sed "s@wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz@wasm-bindgen.tar.gz@" wasm-bindgen.sha256 | sha256sum -c -
           tar -xzf wasm-bindgen.tar.gz
           rm wasm-bindgen.tar.gz wasm-bindgen.sha256
 
@@ -86,7 +86,7 @@ jobs:
         env:
           WASI_SDK_PATH: ${{ runner.temp }}/web-tools/wasi-sdk-${{ env.WASI_SDK_VERSION }}-x86_64-linux
         run: |
-          export PATH="${RUNNER_TEMP}/web-tools/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu:${PATH}"
+          export PATH="${RUNNER_TEMP}/web-tools/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl:${PATH}"
           cd web
           npm ci --ignore-scripts
           npm run build -- --out "${RUNNER_TEMP}/pages-release"
