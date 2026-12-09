@@ -46,6 +46,7 @@ footer.closing.footer--sun { height: auto; min-height: 0; }
 .gh-top h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.08; letter-spacing: -0.03em; margin: 0; }
 .gh-top__lead { margin: var(--s-2) 0 0; max-width: 60ch; color: var(--muted); font-size: 16px; line-height: 1.55; }
 .gh-top__meta { margin: 0; text-align: right; font-size: 13px; line-height: 1.7; color: var(--gd-dim); }
+@media (max-width: 1120px) { .gh-top__meta { text-align: left; } }
 .gh-top__meta a { color: var(--muted); text-decoration: none; }
 .gh-top__meta a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 

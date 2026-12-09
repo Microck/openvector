@@ -670,10 +670,11 @@ html:not([data-tone="dark"]) :is(.frame--cta, .frame--lit, .footer--statement) {
 }
 /* a small laptop (1024-1279): the words sit closer, so a bar of four words never wraps or reaches the logo */
 @media (min-width: 1024px) and (max-width: 1279px) {
-  .nav__bar { gap: var(--s-6); }
+  .nav__bar { gap: var(--s-4); }
   .nav__link { padding: 0 var(--s-2); }
   .nav__link::before, .nav__link[aria-current="page"]::after { left: var(--s-2); right: var(--s-2); }
   .nav__links { gap: 0; }
+  .nav--centre .nav__actions > .nav__icon { display: none; }
 }
 /* the words take no pill or fill (ST-08, ST-11): a 2px line draws under the word from the left on hover and focus and leaves to the right */
 .nav__link::before { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -2px; height: 2px; border-radius: 2px; background: currentColor;
