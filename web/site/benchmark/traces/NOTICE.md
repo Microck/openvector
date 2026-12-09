@@ -1,12 +1,12 @@
 # Third-party image notices
 
-The source images and rendered traces in this directory come from [vectorbench](https://github.com/Microck/vectorbench) (commit `146a63c7e0610c7ace333f4f34070a0fd15d4f50`). Notices for both public sets follow.
+The source images and rendered traces in this directory come from [vectorbench](https://github.com/Microck/vectorbench/tree/146a63c7e0610c7ace333f4f34070a0fd15d4f50) (commit `146a63c`). Notices for both public sets follow.
 
 ---
 
 # Third-party image notices
 
-Every image in `images/` lists its source, author and license in [`manifest.json`](manifest.json).
+Every image in `images/` lists its source, author and license in [`manifest.json`](https://github.com/Microck/vectorbench/blob/146a63c7e0610c7ace333f4f34070a0fd15d4f50/sets/public/manifest.json).
 CC0 and public-domain images need no notice. The MIT, ISC and CC BY 4.0 images were rasterized
 from the projects below, and their licenses require the following notices.
 
@@ -100,7 +100,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 # Third-party image notices: public large set
 
 Every image in `images/` lists its source, author, license and processing in
-[`manifest.json`](manifest.json). All 42 come from Wikimedia Commons. 40 are public domain or
+[`manifest.json`](https://github.com/Microck/vectorbench/blob/146a63c7e0610c7ace333f4f34070a0fd15d4f50/sets/public-large/manifest.json). All 42 come from Wikimedia Commons. 40 are public domain or
 CC0 and need no notice. The two below do.
 
 ## Godot editor screenshot (CC BY 4.0)
