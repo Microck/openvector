@@ -1,6 +1,6 @@
 # Third-party image notices
 
-The source images and rendered traces in this directory come from [vectorbench](https://github.com/Microck/vectorbench/tree/146a63c7e0610c7ace333f4f34070a0fd15d4f50) (commit `146a63c`). Notices for both public sets follow.
+The source images come from [vectorbench](https://github.com/Microck/vectorbench/tree/146a63c7e0610c7ace333f4f34070a0fd15d4f50) (commit `146a63c`). The traces use those same inputs. Rustorizer, Vectorizer.com and Vectorizely were added on 9 December 2026; their versions, settings and scores are recorded in the benchmark page's `results/` directory. Notices for both public sets follow.
 
 ---
 

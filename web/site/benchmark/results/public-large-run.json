@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-09T13:38:51.231Z",
+  "commit": "146a63c7e0610c7ace333f4f34070a0fd15d4f50 + local Rustorizer adapter and build metadata",
+  "set": "public-large",
+  "images": 42,
+  "setImages": 42,
+  "setDigest": "29f15eb623152f60bd237f31a4d1a01e1106603b6904a6c2ad1adfb6a0afbe81",
+  "only": null,
+  "baseline": "rustorizer",
+  "timeoutSeconds": 300,
+  "node": "v24.21.0",
+  "playwright": "1.65.1",
+  "chromium": "159.0.8154.6",
+  "platform": "linux 6.8.0-1047-oracle arm64",
+  "cpu": "2 x Neoverse-N1",
+  "memoryGB": 8,
+  "engines": [
+    {
+      "id": "rustorizer",
+      "name": "Rustorizer",
+      "set": "color",
+      "settings": "CLI defaults, no preset or per-image options",
+      "version": "9bbb21b18487cbfb4519e757ec971b7a8ba2a7cf",
+      "build": "631aab65525434ac731361733cbb40f6bd82a33dab0ef005daa7e25c2becf5e3",
+      "imported": false
+    },
+    {
+      "id": "vectorizely",
+      "name": "Vectorizely",
+      "set": "color",
+      "settings": "Website defaults: Color mode, Auto colors, 1200 px default tracing limit; captured 2026-12-09",
+      "version": "website snapshot 2026-12-09",
+      "imported": true,
+      "terms": "https://vectorizely.com/terms/"
+    },
+    {
+      "id": "vectorizer-com",
+      "name": "Vectorizer.com",
+      "set": "color",
+      "settings": "Website defaults, captured 2026-12-09 through upload and download controls",
+      "version": "website snapshot 2026-12-09",
+      "imported": true,
+      "terms": "https://vectorizer.com/terms"
+    }
+  ],
+  "skipped": []
+}

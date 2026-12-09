@@ -1,0 +1,11 @@
+{
+  "source_commit": "9bbb21b18487cbfb4519e757ec971b7a8ba2a7cf",
+  "source_archive_sha256": "3ff2663a0d1ee7d905330b362cddfa8e0418413cefe93e98365ccf85571b7220",
+  "binary_sha256": "631aab65525434ac731361733cbb40f6bd82a33dab0ef005daa7e25c2becf5e3",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+  "command": "cargo build --release --locked -p vector-cli --bin rustorizer",
+  "adapter_sha256": "468f5328bd2f973b9ccf83d64da49cf8a8b5fca4ac18937f8630ea03e6451712",
+  "scoring_harness_base": "146a63c7e0610c7ace333f4f34070a0fd15d4f50",
+  "scoring_harness_sha256": "83beab54e5fad608b6571f801ff86b6383c05b46c77cae9ebe2d9716c3e62834",
+  "changes": "Rustorizer adapter, run binary hash metadata, and task-only WebP export from already rendered images after metrics. No metric or timeout changes."
+}

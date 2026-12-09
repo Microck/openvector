@@ -1,0 +1,343 @@
+{
+  "date": "2026-12-09",
+  "engine": "vectorizely",
+  "method": "Website upload and download controls at defaults; no API integration; public images only",
+  "images": [
+    {
+      "set": "public-large",
+      "image": "logo-mercedes-benz",
+      "input_sha256": "8fc88f4b5dd0c12e71042221917b41a54480dae3f221e519aba1a5ddde3e52cd",
+      "sha256": "a5ec30b83f43b58d67162b04cf5caf48e6d4291571fc4011d88e3a44d3f3d187",
+      "bytes": 6677,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "logo-kodak",
+      "input_sha256": "293705f0004e7f57b8bf183a332dccf650541a94c2ea2e23beb395957f2470b3",
+      "sha256": "72ccfcb8639b09783fa8b0e4797462440725ace0b57074ba0c284fb653f18d29",
+      "bytes": 3160,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "logo-dreamcast",
+      "input_sha256": "367adefc1e8d193f6d186e7f2d01b5ed17d40f6aac82c1b59c94f95a6c5c26fb",
+      "sha256": "ef30fea6d2385ce33359f90f88ceb718cf7d7626c22b7f27fa824e0bfc1b2f48",
+      "bytes": 6321,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "logo-nps-arrowhead",
+      "input_sha256": "95307c122d404de8932901405ea7936a3d09fe83b03d1a60a432437da85675c5",
+      "sha256": "9e41cd8531afa082ebab01c3a6b88e3a96b772a3d200eec5ac1a821784116f52",
+      "bytes": 150249,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "logo-great-seal",
+      "input_sha256": "83bd113f128d8427fb7c9a99092e494d4d5443a43848926fa10d03e67f315761",
+      "sha256": "7e6df23acad2ce8cc59459e05a92bdafe2491cf315ef54edd1130989d92a8905",
+      "bytes": 226729,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "logo-owi-emblem",
+      "input_sha256": "aae66a5045bbf76839e89ee5144aa579966ad5553af0b70e074a9a6188e98314",
+      "sha256": "3d4708e48a9cd8bc854388c95226748b7b9ddaa57dcfda5245d726088aabada1",
+      "bytes": 59474,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-astronaut",
+      "input_sha256": "13514054be12e657befc1c7d097e7858c7ec7fe99430c2166ab304e7f4726cbb",
+      "sha256": "29ed7c983cade30871e50c0ddf1da97294e04c7440b6b8d4d905aa4eef938875",
+      "bytes": 69952,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-mobile-crane",
+      "input_sha256": "66de7d2ebf3602d97335638813ea1d10f64136eea22ab27475fe95f68fdc59f3",
+      "sha256": "a9d2050c3265ba3904d7feffbf836693b7ddb21dff8856542eac3a8aefd142cc",
+      "bytes": 59790,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-tank",
+      "input_sha256": "589000ccba4e4984b48da85a56d07a849980d8a914a595d37a250ac8b009059f",
+      "sha256": "96ea96b6f03e0b79592ea1f4407e02bb7c3fbda14cc4478f455d3f987faf38f3",
+      "bytes": 73307,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-guacamole",
+      "input_sha256": "6acdae2a6393b10d05a726ca5c8d793779964b53c4f313e5ecf9b279a0f0f2f5",
+      "sha256": "8c83e2b614123edc7f53cfc7964aa8f8340d8019281ec7c3e167b760eb858cd4",
+      "bytes": 48765,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-sushi-board",
+      "input_sha256": "14ef6f2e67daba5ac29adf43df9a0bcb22ef636b20c2a15f09fefa1d7a0e28b7",
+      "sha256": "904d19d22f3d0d946d1d2d475a361f1efb147d8324f2a22862edd91b9c284fce",
+      "bytes": 77852,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "art-stuffed-gnu",
+      "input_sha256": "4b60d49bcd824feb72c4793d919eaca0dad518ef1223538454d03daa228eb42c",
+      "sha256": "e6a7ed710562c8cf8913fceb853a6a5b711ffed189d4e6eeb1dd260014481366",
+      "bytes": 81954,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-therond-hall",
+      "input_sha256": "d21f3e02d231e500c3464c5b6a7ebf64390a86cb6a15a2b6257d25c5955eb9e3",
+      "sha256": "37d432ee923c2b7ff4264909f2c19a335bed8c618b7fed0908396ceed83bb08a",
+      "bytes": 3534202,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-arbo-yule-log",
+      "input_sha256": "e9084b227009bd63ae5aaf9fcf58db62bd8a01d01cf15e0896be64a8ed2bfca9",
+      "sha256": "c6452997f167d31e3e22fb750989d590e5501835efcbd516ee5c02e092ae3d39",
+      "bytes": 1298481,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-cranach-fall",
+      "input_sha256": "d5cd95d655e7888cd416ef09d874c89bfcdfee29ffd568954f977f9129d689d1",
+      "sha256": "7c8add73e333b021c70e6d6ba8599f20826f353ba977d19be8c5b88373121cd7",
+      "bytes": 3441418,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-amman-geschlechterbuch",
+      "input_sha256": "feeb677c704ddb64971afe44a3e508a18ea5e0f5ab75ccb8897465291bda4dfc",
+      "sha256": "17371dacb954c0091bc9d8da47b2ccecee6099496627bccd9f69784a88f7a7f6",
+      "bytes": 846357,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-patent-tent",
+      "input_sha256": "031b0ed94f2f94261c4223d5c606a940c341c48bb2fa6d5a156b0d166b7ba560",
+      "sha256": "8d758f13b077ad872dec8317f5834729f29722bb83c68983af82c48963ce881e",
+      "bytes": 21845,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "line-millet-portrait",
+      "input_sha256": "d582e71e554d00e40521df993109714e0578dbc300951ad3df4a54c5f1ea2095",
+      "sha256": "22c99a19a0b05c7e6c2edeeff2ae2b2cd92144944c68b57734a60dd940cfaa67",
+      "bytes": 1448854,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-typst",
+      "input_sha256": "8f2f7e4d80a21722dd8a28b7c6d41a8d4c9ad02cf90048a28736c73d22936fa7",
+      "sha256": "a1b757007037f728db0766d79f2e2b9eeb6c408120a9b5b08ba4a87190835dbc",
+      "bytes": 14483,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-godot-editor",
+      "input_sha256": "e62dff1713babb2666fa5309bfff06849818e8c4c078f9c8f92c6691afc1b329",
+      "sha256": "d61d86becaf4556b50de4a89a3033bfdbe2d5d4241264e215b139af14309468e",
+      "bytes": 415602,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-wikidata-reference",
+      "input_sha256": "e1b2d1e0d7b4d0fa3caae51e8d77b5badabb7994186d33483be1d828d7bae312",
+      "sha256": "d158ce19e9b2e5acbed089ffa1be1f02e81db502d8ad3cdc275e665869a38782",
+      "bytes": 14099,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-antigenic-shift",
+      "input_sha256": "e4341e99e1082d4744b7fbb7c2fd84e7a372e80e3f78b9665886a6835644bd9e",
+      "sha256": "99e05ff3a5546aada6c3cd829f62b5a006edd827217e407976b2c180ca5ed43c",
+      "bytes": 258735,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-europa-clipper",
+      "input_sha256": "5e6217ab8d29e49033a8aa2d1f2ce0e45112642429d69ea8e717405f8a7cd762",
+      "sha256": "379016df7af06f4355f7f8d7ca18cbc660c7e77ba348f5fcea8f311e0b44069c",
+      "bytes": 62478,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "ui-llnl-energy-flow",
+      "input_sha256": "787bfddf05a1aecb3c3181074007e8a848c93aeffbb9bd57791afad973df9fd2",
+      "sha256": "65cce8478149fd41617829b5de1d61e04026b1166f6d902de4e2f8f36f3c5c56",
+      "bytes": 47297,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-motherhood",
+      "input_sha256": "d3224b3d3abae401d8884575eef5cff442cf0ca78c7b9ce5fa0c6f1326c79576",
+      "sha256": "f86c62865ced618e8efa7e1db3a4d63cd07132b3b6aaac2caa0e0ea8f5022f80",
+      "bytes": 113928,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-ny-airports",
+      "input_sha256": "96abc4384eb099a9e2614ac854115569fb403a7b59f74bfb4b8ab9cc6c5efc39",
+      "sha256": "ae28658b62dc79bc5343c2674b92341da43323c500068dc0c63a9010cf864d53",
+      "bytes": 75586,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-five-and-dime",
+      "input_sha256": "127376eeccba76bf2e55414515e892895875b525010d671f0d5cfd9e656bb57a",
+      "sha256": "516fdfb3587e386826cf80c9161a00852efd5da40f03fdeb5984d5d703abaaa8",
+      "bytes": 165906,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-toy-sale",
+      "input_sha256": "6e78b011d23c2fe896ab1ad2c572cf7378cb2b622bc0b1f906c0691910214b55",
+      "sha256": "bd41277226a6de9bf0c186ace3cf8751d664175b9a6814494134c67f3f576f84",
+      "bytes": 106868,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-noah",
+      "input_sha256": "4a9ff0bb6598acae3e6fd2f81e7f2dcad31853926ebc75888bd707617689167b",
+      "sha256": "e5e8f3538eb2d03773ab15daecc58033d764185095ec1eb949d4760cd8405602",
+      "bytes": 110690,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "poster-puerto-rico",
+      "input_sha256": "bc16092a4e3c6cc6e005488447a6e9668505e4dcca6ef4b63f82165e19606e7b",
+      "sha256": "63cefe0584fc222f0672dd115157b8c8547850f9b52bbe7d82b76f6b5f3bca30",
+      "bytes": 250611,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-wilderness",
+      "input_sha256": "33577b08cd80ef62ddf7ac766a628897b51f02b419e7846bfef82ef0f8823a46",
+      "sha256": "318ddc2dc5da473396b326890aa813bb855c192729a370de0e472910abfcf316",
+      "bytes": 535084,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-iss-earth",
+      "input_sha256": "9db70026d6a5e029962374a6536e114d3eb0f44f86eef9279b845270e0f38ec8",
+      "sha256": "56c270f51226193270abf90235fd342acb143e23e0b0a77398b6e88d50098a9c",
+      "bytes": 1968855,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-squirrel",
+      "input_sha256": "f7d7cc3c415ab0a2fb7b0d963ab397562c7f224c1c039599e46f7923cd674b49",
+      "sha256": "f5e5bffaa082131bea80b1937c55be11da7e4bf8d7e57e4ccb2ca619c00b7039",
+      "bytes": 1208266,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-central-park",
+      "input_sha256": "740955f5153346bc5e76cb5858d88f945541e7bb6d826de544f225cd2c66dc9d",
+      "sha256": "afd3b83a765263546716263316e534500a2123c5253d26d8670070361177b77b",
+      "bytes": 2234921,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-luxembourg-city-hall",
+      "input_sha256": "0060920023ce28aa13894075dc69ffcfb40c3069093fde743bbf769b802cd470",
+      "sha256": "9f332c1e746e0dd30e5656e69b8b009df4fe7e19983be92beeb1c7f29140e757",
+      "bytes": 697021,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "photo-yellow-flower",
+      "input_sha256": "274a80b7cbaedb6e3659682ea12448af0e6b8160e4ed9dd37366afad7c419d13",
+      "sha256": "b401fb3e0085625ca957bd5e256e58813bdc8e7a5115d08ec7292a577b11243f",
+      "bytes": 286692,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-wikimania-logo",
+      "input_sha256": "b870ed1283510e3d25b81059bf2806b1174ade0105f05d8587151f0693772b0e",
+      "sha256": "ea508dc89cb44babf7f5243c71f3dada6a9a226783b20627e2588ab5508aa90f",
+      "bytes": 8500,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-lro-logo",
+      "input_sha256": "26fc61ffad652b18a256d3b91d2425442ac3f9aa5805761801fa988d77c9db8a",
+      "sha256": "facce7b8ab5ca13ebd006cecbac789cd47e9d1ec03ef08bbcd7ec814e6e8fad1",
+      "bytes": 323359,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-guitar",
+      "input_sha256": "57fb230bbfb9afa864a5c17d1c163ca9cb045aae3ec0f8f06183fe890fabfe98",
+      "sha256": "0e199f0dac0ec07f59a70665f564e7ead8be3c398dc41e1b2a4b7db297563387",
+      "bytes": 15061,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-apple-cartoon",
+      "input_sha256": "becc5a0117c570313a17f98628d10b75f4cec6d6378c016ae435c1dcad536c9b",
+      "sha256": "4bee186a326f8bd15dfcd9c8b937b153711bdaacc8c12d730953062c2798b8da",
+      "bytes": 27043,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-mars-2020-patch",
+      "input_sha256": "03e4cfd44ad5e1b4f13ee5ca8d3878c182f273081347eb97d2a7e097772d3714",
+      "sha256": "c81107d3b9c1e8f3ddcb33a4d56ed6101976486db7c6784b13e81f2a06614249",
+      "bytes": 15755,
+      "status": "exported"
+    },
+    {
+      "set": "public-large",
+      "image": "alpha-bkd-music-logo",
+      "input_sha256": "ce060946caa3d72910d645b24ac79009d0a33d5ca004d56a70201a08aae1c201",
+      "sha256": "f32a372c1dfdc98f7296782bf40a4be8a92cb5e3577f925ce517f2c3da7151b2",
+      "bytes": 12754,
+      "status": "exported"
+    }
+  ]
+}
