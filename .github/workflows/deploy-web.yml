@@ -1,0 +1,110 @@
+name: Deploy Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'rust/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: nightly-2026-11-26
+  WASI_SDK_VERSION: '25.0'
+  WASI_SDK_TAG: wasi-sdk-25
+  WASM_BINDGEN_VERSION: '0.2.129'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Rust nightly and wasm32-wasip1-threads
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-wasip1-threads --component rust-docs
+
+      - name: Cache WASI SDK and wasm-bindgen CLI
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/web-tools
+          key: web-tools-linux-x64-wasi-${{ env.WASI_SDK_VERSION }}-wb-${{ env.WASM_BINDGEN_VERSION }}
+
+      - name: Install WASI SDK and wasm-bindgen CLI
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${RUNNER_TEMP}/web-tools"
+          cd "${RUNNER_TEMP}/web-tools"
+          curl --fail --location --retry 3 \
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/${WASI_SDK_TAG}/wasi-sdk-${WASI_SDK_VERSION}-x86_64-linux.tar.gz" \
+            -o wasi-sdk.tar.gz
+          tar -xzf wasi-sdk.tar.gz
+          rm wasi-sdk.tar.gz
+          curl --fail --location --retry 3 \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            -o wasm-bindgen.tar.gz
+          curl --fail --location --retry 3 \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz.sha256sum" \
+            -o wasm-bindgen.sha256
+          sed "s@wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu.tar.gz@wasm-bindgen.tar.gz@" wasm-bindgen.sha256 | sha256sum -c -
+          tar -xzf wasm-bindgen.tar.gz
+          rm wasm-bindgen.tar.gz wasm-bindgen.sha256
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: cargo-web-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('rust/Cargo.lock', 'rust/crates/**/*.rs', 'rust/crates/**/Cargo.toml') }}
+          restore-keys: |
+            cargo-web-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('rust/Cargo.lock') }}-
+            cargo-web-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Build web bundle
+        env:
+          WASI_SDK_PATH: ${{ runner.temp }}/web-tools/wasi-sdk-${{ env.WASI_SDK_VERSION }}-x86_64-linux
+        run: |
+          export PATH="${RUNNER_TEMP}/web-tools/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-gnu:${PATH}"
+          cd web
+          npm ci --ignore-scripts
+          npm run build -- --out "${RUNNER_TEMP}/pages-release"
+
+      - name: Prepare bundle for Cloudflare Pages
+        run: |
+          python3 web/prepare-pages.py "${RUNNER_TEMP}/pages-release" --commit "${GITHUB_SHA}"
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx --yes wrangler@4 pages deploy "${RUNNER_TEMP}/pages-release" \
+            --project-name openvector \
+            --branch main \
+            --commit-hash "${GITHUB_SHA}" \
+            --commit-message "$(git log -1 --pretty=%s)" \
+            --commit-dirty=false
