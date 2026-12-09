@@ -333,7 +333,7 @@
     .bm-table--pairs td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 400 12px/1.4 var(--font-mono); color: var(--bm-dim); text-align: left; }
   }
   @media (max-width: 639px) {
-    .bm-chart { min-width: 480px; }
+    .bm-chart:not(.bm-chart--wide) { min-width: 480px; }
     /* three rows that scroll sideways, so the table below stays within reach of a thumb */
     .bm-mosaic { grid-template-columns: none; grid-template-rows: repeat(3, 48px); grid-auto-flow: column; grid-auto-columns: 48px; overflow-x: auto; margin-inline: calc(var(--gut) * -1); padding: 8px var(--gut); scrollbar-width: none; }
     .bm-mbar select { margin-left: 0; }
