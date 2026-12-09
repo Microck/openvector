@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-radius="soft" data-buttons="arrow" data-motion>
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Convert an image to vector free: a complete guide · OpenVector</title>
 <meta name="description" content="How to turn a PNG, JPEG or other raster image into an editable vector, which images work, which settings to pick and which format to export. Free, in your browser.">
 <link rel="canonical" href="https://openvector.app/image-to-vector/">
@@ -103,16 +104,57 @@
   ]
 }
 </script>
-<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
-<main>
-<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
-<h1>Convert an image to vector</h1>
-<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preload" href="/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/guide.css">
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="">OpenVector</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="/#compare">Editor</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="/benchmark/">Benchmarks</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#cli">CLI</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#faq">Questions</a></div>
+      <div class="nav__item"><a class="nav__link" href="/guides/" aria-current="page">Guides</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link nav__icon" href="https://github.com/Microck/openvector" aria-label="OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="nav__link nav__icon nav__icon--sponsor" href="https://github.com/sponsors/Microck" aria-label="Sponsor OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7.655 14.916v-.001h-.002l-.006-.003-.018-.01a22.066 22.066 0 0 1-3.744-2.584C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.044 5.231-3.886 6.818a22.094 22.094 0 0 1-3.433 2.414 7.152 7.152 0 0 1-.31.17l-.018.01-.008.004a.75.75 0 0 1-.69 0Z"/></svg></a>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+<article class="gd">
+  <header class="gd-top">
+    <div class="wrap">
+      <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Convert an image to vector</span></nav>
+      <h1>Convert an image to vector</h1>
+      <p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+    </div>
+  </header>
+
+  <div class="gd-body">
+    <div class="wrap gd-layout">
+      <div class="gd-prose">
 <p>A raster image such as a PNG or JPEG is a grid of colored pixels. A vector image describes the same picture as shapes with curved outlines. Converting an image to vector, also called vectorizing or tracing, means finding those shapes in the pixels and writing them down as paths. The result can be scaled to any size without blur, recolored shape by shape and cut or engraved by machines that follow outlines.</p>
 <p>This guide explains what that conversion can and cannot do, and walks through it with OpenVector, a free and open-source converter that runs in your browser and never uploads the image.</p>
 <p><a class="cta" href="/editor/">Open the editor</a></p>
 
-<h2>What vectorizing gives you</h2>
+<h2 id="what-vectorizing-gives-you">What vectorizing gives you</h2>
 <ul>
 <li><b>Sharp output at any size.</b> A 120 pixel logo can be printed on a banner, because the curves are recalculated for every size.</li>
 <li><b>Editable shapes.</b> Each color region becomes its own path, so you can change one color or delete one element in Figma, Illustrator or Inkscape.</li>
@@ -120,8 +162,9 @@
 <li><b>Small files for simple art.</b> The five-color sample logo below traces to a 1.3 KB SVG.</li>
 </ul>
 
-<h2>Which images convert well</h2>
+<h2 id="which-images-convert-well">Which images convert well</h2>
 <p>Tracing follows edges between areas of color. It works best when the image has a limited number of flat colors and clean edges.</p>
+<div class="gd-table-wrap">
 <table>
 <tr><th>Image</th><th>Result</th></tr>
 <tr><td>Logos, icons, badges, flat illustrations</td><td>Excellent. Few colors and clear edges trace into a handful of clean shapes.</td></tr>
@@ -130,9 +173,10 @@
 <tr><td>Screenshots, small or heavily compressed JPEGs</td><td>Usable. Compression noise adds stray regions; lower quality settings and edits clean them up.</td></tr>
 <tr><td>Photographs</td><td>Poor. A photo traces into hundreds or thousands of small shapes and the vector file ends up larger than the original. Keep photos as raster images.</td></tr>
 </table>
+</div>
 <p>Resolution matters less than people expect. A clean 300 to 1000 pixel image usually traces better than a large but blurry one, because the tracer follows edges, and blur makes edges vague. OpenVector suggests a smaller working size for images above 1.6 megapixels, which speeds up processing without hurting typical logos.</p>
 
-<h2>Step by step</h2>
+<h2 id="step-by-step">Step by step</h2>
 <ol>
 <li><b>Open the image.</b> Go to the <a href="/editor/">editor</a> and drop a PNG, JPEG, GIF, BMP or TIFF file onto it. The file stays in the browser tab.</li>
 <li><b>Choose a mode.</b> Fully automatic picks every setting for you. Basic asks three questions. Advanced exposes each processing stage. Start with Fully automatic or Basic.</li>
@@ -142,13 +186,16 @@
 <li><b>Export.</b> Pick SVG, PDF, EPS, AI, DXF or EMF and a shape layout, then save. You can also render the vector back to PNG, JPEG, BMP or TIFF at a larger scale.</li>
 </ol>
 
-<h2>A worked example</h2>
+<h2 id="a-worked-example">A worked example</h2>
 <p>The sample below is a 120 by 120 pixel PNG with five colors. Fully automatic mode classified it as artwork, found the five colors and produced five paths.</p>
+<div class="gd-figs">
 <figure><img src="/sample.png" width="240" height="240" alt="The 120 pixel sample logo as a PNG" style="image-rendering:pixelated"><figcaption>The source PNG, enlarged so the pixels show.</figcaption></figure>
 <figure><img src="/sample.svg" width="240" height="240" alt="The same logo traced to SVG"><figcaption>The traced SVG at the same size. Every edge is a curve, so it stays sharp when enlarged.</figcaption></figure>
+</div>
 <p>The stacked SVG is 1,270 bytes. Its first path is the full background square, and each later path is drawn on top of the previous ones. The same trace exported with cutout shapes is 2,653 bytes, because the shapes underneath get holes where the upper shapes sit. <a href="/how-tracing-works/">How image tracing works</a> follows this example through each stage.</p>
 
-<h2>Picking an output format</h2>
+<h2 id="picking-an-output-format">Picking an output format</h2>
+<div class="gd-table-wrap">
 <table>
 <tr><th>You want to</th><th>Export</th></tr>
 <tr><td>Use it on a website or in Figma</td><td>SVG</td></tr>
@@ -157,9 +204,10 @@
 <tr><td>Cut or engrave it</td><td>SVG with cutouts, or DXF</td></tr>
 <tr><td>Paste it into Word or PowerPoint on Windows</td><td>EMF</td></tr>
 </table>
+</div>
 <p>See <a href="/vector-formats/">vector file formats compared</a> for the differences in detail.</p>
 
-<h2>Common problems</h2>
+<h2 id="common-problems">Common problems</h2>
 <h3>Too many small shapes</h3>
 <p>Lower the color count, choose Low input quality, or raise Minimum pixels per region in the advanced segmentation step. Each of these merges small specks into their neighbors.</p>
 <h3>Colors are slightly off</h3>
@@ -169,7 +217,7 @@
 <h3>A white box behind the artwork</h3>
 <p>Use Remove background and click the background region with Erase. Hidden regions are left out of every export.</p>
 
-<h2>Questions</h2>
+<h2 id="questions">Questions</h2>
 <h3>Is it free to convert an image to vector with OpenVector?</h3>
 <p>Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit.</p>
 <h3>Is my image uploaded?</h3>
@@ -180,11 +228,74 @@
 <p>PNG, JPEG, GIF, BMP and TIFF.</p>
 <h3>Which vector formats can I export?</h3>
 <p>SVG, PDF, EPS, AI, DXF and EMF. You can also render the traced result back to PNG, JPEG, BMP or TIFF at a larger size.</p>
-<footer>
-<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/tracing-vs-llm/">Tracing engines vs. LLM SVG models</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
-<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/benchmark/">Benchmark</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
-<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
-</footer>
+        <nav class="gd-more" aria-label="More guides">
+          <h2>More guides</h2>
+          <div class="gd-more__links">
+          <a href="/how-tracing-works/">How image tracing works</a>
+          <a href="/tracing-vs-llm/">Tracing vs. LLM models</a>
+          <a href="/logo-to-vector/">Vectorize a logo</a>
+          <a href="/vector-formats/">Vector file formats</a>
+          <a href="/png-to-svg/">PNG to SVG</a>
+          <a href="/jpg-to-svg/">JPG to SVG</a>
+          <a href="/command-line/">Command line & Node.js</a>
+          <a href="/image-to-dxf/">Image to DXF</a>
+          <a href="/svg-for-cutting-machines/">SVG for cutting machines</a>
+          </div>
+        </nav>
+      </div>
+      <aside class="gd-aside" aria-label="On this page">
+        <nav class="gd-toc">
+          <h2>On this page</h2>
+          <ul>
+          <li><a href="#what-vectorizing-gives-you">What vectorizing gives you</a></li>
+          <li><a href="#which-images-convert-well">Which images convert well</a></li>
+          <li><a href="#step-by-step">Step by step</a></li>
+          <li><a href="#a-worked-example">A worked example</a></li>
+          <li><a href="#picking-an-output-format">Picking an output format</a></li>
+          <li><a href="#common-problems">Common problems</a></li>
+          <li><a href="#questions">Questions</a></li>
+          </ul>
+        </nav>
+        <div class="gd-aside__back">
+          <a href="/guides/">All guides</a>
+          <a href="/editor/">Open the editor</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</article>
 </main>
+
+<footer class="footer closing footer--sun" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Trace your first logo</h2>
+        <p>Free, no account, and the image stays on your device.</p>
+      </div>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="" loading="lazy">OpenVector</a>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/#compare">Editor</a></li><li><a href="/#features">Features</a></li><li><a href="/#cli">CLI</a></li><li><a href="/png-to-svg/">PNG to SVG</a></li><li><a href="/jpg-to-svg/">JPG to SVG</a></li><li><a href="/image-to-dxf/">Image to DXF</a></li><li><a href="/logo-to-vector/">Logo to vector</a></li><li><a href="/svg-for-cutting-machines/">SVG for cutting machines</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Download</h3><ul><li><a href="https://github.com/Microck/openvector/releases/latest">Desktop app</a></li><li><a href="https://www.npmjs.com/package/openvector">npm package</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/Microck/openvector">Source code</a></li><li><a href="https://github.com/Microck/openvector/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="/benchmark/">Benchmark</a></li><li><a href="/licenses/">Licenses</a></li><li><a href="/about/">About</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li><li><a href="https://github.com/sponsors/Microck">Sponsor on GitHub</a></li><li><a href="mailto:sponsor@openvector.app?subject=Advertising%20on%20OpenVector">Advertise here</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="/guides/">Guides</a></li><li><a href="/image-to-vector/">Image to vector guide</a></li><li><a href="/how-tracing-works/">How tracing works</a></li><li><a href="/tracing-vs-llm/">Tracing vs. LLM models</a></li><li><a href="/vector-formats/">Vector formats</a></li><li><a href="/command-line/">Command line</a></li><li><a href="/#faq">Questions</a></li><li><a href="mailto:hello@openvector.app">Contact</a></li><li><a href="https://github.com/Microck/openvector/issues">Report a problem</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</span>
+        <span>Product names and logos are trademarks of their owners.</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/motion/motion.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</body>
 </html>

@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-radius="soft" data-buttons="arrow" data-motion>
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>How image tracing works, stage by stage · OpenVector</title>
 <meta name="description" content="The stages OpenVector uses to turn pixels into vector paths: classification, palette, segmentation, smoothing and curve fitting, explained on a real 120 pixel logo.">
 <link rel="canonical" href="https://openvector.app/how-tracing-works/">
@@ -87,31 +88,72 @@
   ]
 }
 </script>
-<style>body{margin:0;background:#17181b;color:#e4e5e7;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:46rem;margin:0 auto;padding:48px 16px 64px}h2{font-size:1.15rem;margin-top:2em}h3{font-size:1rem;margin:1.5em 0 .25em}p,li,td{color:#a9abb0}a{color:#e4e5e7}pre{background:#0f1012;border:1px solid #2a2c31;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:14px}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4e5e7}table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0;display:block;overflow-x:auto}th,td{border-bottom:1px solid #2a2c31;padding:8px 10px;text-align:left;vertical-align:top}th{color:#e4e5e7;font-weight:600}figure{margin:1.5em 0}figure img{background:#fff;border-radius:6px;max-width:100%;height:auto}figcaption{font-size:14px;color:#8c8f95;margin-top:6px}.top{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin-bottom:24px}.cta{display:inline-block;margin:8px 0;padding:10px 16px;border-radius:6px;background:#e4e5e7;color:#17181b;font-weight:600;text-decoration:none}.meta{font-size:14px;color:#8c8f95}footer{border-top:1px solid #2a2c31;margin-top:48px;padding-top:16px;font-size:14px}footer p{margin:.4em 0}</style>
-<main>
-<nav class="top" aria-label="Site"><a href="/">OpenVector</a><a href="/guides/">Guides</a><a href="/editor/">Editor</a><a href="/about/">About</a></nav>
-<h1>How image tracing works</h1>
-<p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preload" href="/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/guide.css">
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="">OpenVector</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="/#compare">Editor</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="/benchmark/">Benchmarks</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#cli">CLI</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#faq">Questions</a></div>
+      <div class="nav__item"><a class="nav__link" href="/guides/" aria-current="page">Guides</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link nav__icon" href="https://github.com/Microck/openvector" aria-label="OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="nav__link nav__icon nav__icon--sponsor" href="https://github.com/sponsors/Microck" aria-label="Sponsor OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7.655 14.916v-.001h-.002l-.006-.003-.018-.01a22.066 22.066 0 0 1-3.744-2.584C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.044 5.231-3.886 6.818a22.094 22.094 0 0 1-3.433 2.414 7.152 7.152 0 0 1-.31.17l-.018.01-.008.004a.75.75 0 0 1-.69 0Z"/></svg></a>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+<article class="gd">
+  <header class="gd-top">
+    <div class="wrap">
+      <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>How image tracing works</span></nav>
+      <h1>How image tracing works</h1>
+      <p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+    </div>
+  </header>
+
+  <div class="gd-body">
+    <div class="wrap gd-layout">
+      <div class="gd-prose">
 <p>Image tracing turns a grid of pixels into a set of filled shapes with curved outlines. OpenVector does this in five stages. Each stage takes the previous result and refines it, and each one has controls in the editor's Advanced mode. This page follows a 120 by 120 pixel, five-color logo through every stage.</p>
 <figure><img src="/sample.png" width="240" height="240" alt="Sample logo used in this guide" style="image-rendering:pixelated"><figcaption>The source: a 120 pixel PNG of a sun over two hills.</figcaption></figure>
 
-<h2>1. Classification</h2>
+<h2 id="1-classification">1. Classification</h2>
 <p>First the engine looks at the whole image and decides what kind of picture it is: a photograph, artwork with blended edges, or artwork without blending. It also checks whether the image has transparency and guesses the input quality. These answers choose sensible defaults for every later stage. In Basic mode you can override them; Fully automatic uses them as they are.</p>
 <p>For the sample logo, the classifier chose artwork. The file name matters a little: the engine treats a <code>.jpeg</code> differently from a <code>.png</code>, because JPEG files usually carry compression noise.</p>
 
-<h2>2. Palette</h2>
+<h2 id="2-palette">2. Palette</h2>
 <p>Next, the engine reduces the image to a small set of colors. Every pixel will later belong to exactly one of them, and every color becomes at least one shape. For the sample it found five: cream <code>#F3EAD8</code>, dark teal <code>#1F4E5A</code>, yellow <code>#F2B134</code>, orange <code>#E2603B</code> and green <code>#2C7A6B</code>.</p>
 <p>In Advanced mode the Palette page shows candidate palettes from 2 up to 24 colors. You can add a color, delete the last one, edit any swatch numerically, pick a color from the source, or go back to the source colors. A wrong palette is the most common cause of a poor trace, so this is the stage worth checking first.</p>
 
-<h2>3. Segmentation</h2>
+<h2 id="3-segmentation">3. Segmentation</h2>
 <p>Segmentation assigns every pixel to a palette color and groups touching pixels of the same color into regions. The anti-aliased pixels along an edge, which mix two colors, have to be given to one side or the other here.</p>
 <p>The controls are Complexity, which decides how much detail survives; Minimum pixels per region, which merges specks smaller than the limit into their neighbors; Artifact rejection, from none to aggressive, which removes compression debris; and Cluster colors. Switch the viewer to Segmentation to see the regions as flat color.</p>
 <p>This is also where you can edit by hand. The Pencil paints pixels with a palette color, Fill recolors a whole region, and Zap removes a region by merging it into its surroundings. Undo, Redo and Revert walk the edit history.</p>
 
-<h2>4. Smoothing</h2>
+<h2 id="4-smoothing">4. Smoothing</h2>
 <p>Region borders follow pixel edges, so they are made of tiny horizontal and vertical steps. Smoothing replaces that staircase with a smooth line through it. The Smoothness slider sets how strongly steps are averaged away. Detect sharp corners keeps real corners, such as the tip of a star, from being rounded off.</p>
 
-<h2>5. Curve fitting</h2>
+<h2 id="5-curve-fitting">5. Curve fitting</h2>
 <p>Finally, the smoothed outlines are fitted with cubic Bezier curves, the same curves used by SVG, PDF and Illustrator. Curve complexity trades accuracy against the number of curve points: a lower value gives fewer, longer curves that are easier to edit; a higher value follows the outline more closely.</p>
 <p>Turn on Paths in the viewer to see every anchor point. In the sample, the dark teal sky is described by just six curve segments.</p>
 <pre><code>M 20.04 30.00 C 29.25 17.60 44.48 9.86 59.96 10.06
@@ -119,27 +161,92 @@ C 75.49 9.80 90.81 17.54 100.05 29.99 ...</code></pre>
 <p>That is the start of the sky path from the exported SVG. Coordinates are in points, and one source pixel becomes one point, so the 120 pixel image is 120 points (about 4.2 cm) wide before you scale it.</p>
 <figure><img src="/sample-paths.svg" width="240" height="240" alt="Curve points of the traced sample"><figcaption>The fitted paths of the sample, with their curve points.</figcaption></figure>
 
-<h2>What comes out</h2>
+<h2 id="what-comes-out">What comes out</h2>
 <p>The finished trace is a set of colored regions with outer boundaries and holes. Exporting decides how they are written. In the stacked layout, shapes overlap and later ones cover earlier ones, which gives the smallest file. In the cutout layouts, each shape gets holes where other shapes sit, so nothing overlaps. For the sample, the stacked SVG has 5 paths in 1,270 bytes; the cutout SVG has 8 paths in 2,653 bytes. <a href="/vector-formats/">Vector file formats compared</a> covers the layouts and formats.</p>
 
-<h2>Why photos trace badly</h2>
+<h2 id="why-photos-trace-badly">Why photos trace badly</h2>
 <p>A photograph has smooth gradients and thousands of slightly different colors. A palette of even 24 colors turns those gradients into bands, and segmentation splits the bands into many irregular regions. The result looks like a poster effect and the file is often larger than the JPEG. For photos, keep the raster image, or trace only a simplified, high-contrast version.</p>
 
-<h2>Where the stages run</h2>
+<h2 id="where-the-stages-run">Where the stages run</h2>
 <p>All five stages run on your device. In the browser editor, they run in a WebAssembly worker so the interface stays responsive and a running trace can be cancelled. The desktop app, the command line tool and the Node.js library use the same Rust engine, so the same image and settings give the same geometry everywhere.</p>
 
-<h2>Questions</h2>
+<h2 id="questions">Questions</h2>
 <h3>What algorithm does OpenVector use?</h3>
 <p>It reduces the image to a palette, segments pixels into color regions, smooths the region borders and fits cubic Bezier curves to them. Each stage has its own controls in Advanced mode.</p>
 <h3>Why does my trace have too many shapes?</h3>
 <p>Usually the palette has too many colors or small specks survive segmentation. Lower the color count or raise Minimum pixels per region.</p>
 <h3>Does tracing run on a server?</h3>
 <p>No. Every stage runs on your device, in a WebAssembly worker in the browser or natively in the desktop app and CLI.</p>
-<footer>
-<p><b>Guides:</b> <a href="/image-to-vector/">Convert an image to vector</a> · <a href="/how-tracing-works/">How image tracing works</a> · <a href="/tracing-vs-llm/">Tracing engines vs. LLM SVG models</a> · <a href="/logo-to-vector/">Vectorize a logo</a> · <a href="/image-to-dxf/">Image to DXF for laser cutting and CNC</a> · <a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a> · <a href="/vector-formats/">Vector file formats compared</a> · <a href="/png-to-svg/">Convert PNG to SVG</a> · <a href="/jpg-to-svg/">Convert JPG to SVG</a> · <a href="/command-line/">Command line and Node.js guide</a></p>
-<p><a href="/">Home</a> · <a href="/editor/">Editor</a> · <a href="/guides/">All guides</a> · <a href="/about/">About</a> · <a href="/benchmark/">Benchmark</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/Microck/openvector">Source code</a></p>
-<p>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</p>
-</footer>
+        <nav class="gd-more" aria-label="More guides">
+          <h2>More guides</h2>
+          <div class="gd-more__links">
+          <a href="/image-to-vector/">Convert an image to vector</a>
+          <a href="/tracing-vs-llm/">Tracing vs. LLM models</a>
+          <a href="/logo-to-vector/">Vectorize a logo</a>
+          <a href="/vector-formats/">Vector file formats</a>
+          <a href="/png-to-svg/">PNG to SVG</a>
+          <a href="/jpg-to-svg/">JPG to SVG</a>
+          <a href="/command-line/">Command line & Node.js</a>
+          <a href="/image-to-dxf/">Image to DXF</a>
+          <a href="/svg-for-cutting-machines/">SVG for cutting machines</a>
+          </div>
+        </nav>
+      </div>
+      <aside class="gd-aside" aria-label="On this page">
+        <nav class="gd-toc">
+          <h2>On this page</h2>
+          <ul>
+          <li><a href="#1-classification">1. Classification</a></li>
+          <li><a href="#2-palette">2. Palette</a></li>
+          <li><a href="#3-segmentation">3. Segmentation</a></li>
+          <li><a href="#4-smoothing">4. Smoothing</a></li>
+          <li><a href="#5-curve-fitting">5. Curve fitting</a></li>
+          <li><a href="#what-comes-out">What comes out</a></li>
+          <li><a href="#why-photos-trace-badly">Why photos trace badly</a></li>
+          <li><a href="#where-the-stages-run">Where the stages run</a></li>
+          <li><a href="#questions">Questions</a></li>
+          </ul>
+        </nav>
+        <div class="gd-aside__back">
+          <a href="/guides/">All guides</a>
+          <a href="/editor/">Open the editor</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</article>
 </main>
+
+<footer class="footer closing footer--sun" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Trace your first logo</h2>
+        <p>Free, no account, and the image stays on your device.</p>
+      </div>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="" loading="lazy">OpenVector</a>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/#compare">Editor</a></li><li><a href="/#features">Features</a></li><li><a href="/#cli">CLI</a></li><li><a href="/png-to-svg/">PNG to SVG</a></li><li><a href="/jpg-to-svg/">JPG to SVG</a></li><li><a href="/image-to-dxf/">Image to DXF</a></li><li><a href="/logo-to-vector/">Logo to vector</a></li><li><a href="/svg-for-cutting-machines/">SVG for cutting machines</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Download</h3><ul><li><a href="https://github.com/Microck/openvector/releases/latest">Desktop app</a></li><li><a href="https://www.npmjs.com/package/openvector">npm package</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/Microck/openvector">Source code</a></li><li><a href="https://github.com/Microck/openvector/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="/benchmark/">Benchmark</a></li><li><a href="/licenses/">Licenses</a></li><li><a href="/about/">About</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li><li><a href="https://github.com/sponsors/Microck">Sponsor on GitHub</a></li><li><a href="mailto:sponsor@openvector.app?subject=Advertising%20on%20OpenVector">Advertise here</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="/guides/">Guides</a></li><li><a href="/image-to-vector/">Image to vector guide</a></li><li><a href="/how-tracing-works/">How tracing works</a></li><li><a href="/tracing-vs-llm/">Tracing vs. LLM models</a></li><li><a href="/vector-formats/">Vector formats</a></li><li><a href="/command-line/">Command line</a></li><li><a href="/#faq">Questions</a></li><li><a href="mailto:hello@openvector.app">Contact</a></li><li><a href="https://github.com/Microck/openvector/issues">Report a problem</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</span>
+        <span>Product names and logos are trademarks of their owners.</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/motion/motion.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</body>
 </html>
