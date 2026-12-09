@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Deterministic tracing vs. LLM SVG models · OpenVector</title>
-<meta name="description" content="Deterministic tracing engines like OpenVector and Vectorizer.com measure exact pixels into vector paths. LLM models like QuiverAI and Unlimited-SVG redraw images as new SVG code. Why they do different jobs and when to use each.">
+<meta name="description" content="Visual guide to deterministic tracing engines (OpenVector, Vectorizer.com) vs. LLM SVG models (QuiverAI, Unlimited-SVG). See why they do different jobs and when to use each.">
 <link rel="canonical" href="https://openvector.app/tracing-vs-llm/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="OpenVector">
 <meta property="og:url" content="https://openvector.app/tracing-vs-llm/">
 <meta property="og:title" content="Deterministic tracing vs. LLM SVG models">
-<meta property="og:description" content="Deterministic tracing engines measure exact pixels into curves. LLM SVG models redraw the image as fresh code. Why they are not comparable and when to use each.">
+<meta property="og:description" content="Deterministic tracing engines measure exact pixels into curves. LLM SVG models redraw the image as fresh code. Interactive visual guide to the difference.">
 <meta property="og:image" content="https://openvector.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -28,7 +28,7 @@
       "@id": "https://openvector.app/tracing-vs-llm/",
       "url": "https://openvector.app/tracing-vs-llm/",
       "name": "Deterministic tracing vs. LLM SVG models",
-      "description": "Deterministic tracing engines like OpenVector and Vectorizer.com measure exact pixels into vector paths. LLM models like QuiverAI and Unlimited-SVG redraw images as new SVG code. Why they do different jobs and when to use each.",
+      "description": "Visual guide to deterministic tracing engines (OpenVector, Vectorizer.com) vs. LLM SVG models (QuiverAI, Unlimited-SVG). See why they do different jobs and when to use each.",
       "isPartOf": {
         "@id": "https://openvector.app/#website"
       },
@@ -65,10 +65,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Are LLM SVG models replacing deterministic image tracers?",
+          "name": "Are LLM SVG models replacing deterministic tracers?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No, because they solve different problems. Deterministic tracers copy exact pixel geometry into mathematical curves for logos, print, laser cutting and automated pipelines. LLM models reinterpret an image as fresh SVG code with guessed hidden layers and primitives, which helps on rough sketches and editable diagrams but introduces geometric drift."
+            "text": "No, because they solve different jobs. Deterministic tracers copy visible pixel geometry for logos, print, cutting and scripts, while LLM models redraw images with inferred layers and primitives."
           }
         },
         {
@@ -76,39 +76,39 @@
           "name": "Why are QuiverAI and Unlimited-SVG not in OpenVector's benchmarks?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Vectorbench scores pixel fidelity by rendering each SVG back to pixels and measuring color error (ΔE00) and structural match (SSIM). An LLM model that redraws a cleaner shape shifted by a few pixels scores poorly on pixel error even when the file looks good to a human, so putting both categories in one ranking would mislead readers."
+            "text": "Vectorbench grades per-pixel color error and shape match against the source image. An LLM redraw that shifts a shape by a few pixels scores poorly on pixel error even when it looks clean, so one table would mislead readers."
           }
         },
         {
           "@type": "Question",
-          "name": "Can an LLM vectorizer safely convert a logo for print or a laser cutter?",
+          "name": "Can an LLM safely convert a logo for print or laser cutting?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Usually not without manual inspection and repair. Probabilistic generation can shift exact brand hex colors, alter subtle proportions or kerning in wordmarks and produce overlapping shapes instead of clean cutout geometry. Laser cutters and CNC tools also often require DXF or exact physical scaling, which deterministic engines export directly."
+            "text": "Not without manual cleanup. Probabilistic redraws can shift brand colors, proportions and lettering, and they do not export DXF or cutout layouts for cutters."
           }
         },
         {
           "@type": "Question",
-          "name": "Can a deterministic tracer recreate hidden layers or editable text?",
+          "name": "Can a deterministic tracer recreate hidden layers or live text?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. A tracer only works from visible pixels. It does not infer hidden corners behind overlapping shapes: a cutout export trims each color region to its visible area, while a stacked export only fills enclosed holes rather than reconstructing a covered object. Rasterized letters also become vector paths rather than live font text."
+            "text": "No. A tracer only works from visible pixels, so cutout exports trim covered areas to visible edges, stacked exports only fill enclosed holes, and rasterized letters become vector paths."
           }
         },
         {
           "@type": "Question",
-          "name": "Does OpenVector use AI or upload images to a server?",
+          "name": "Does OpenVector use AI or upload images?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. OpenVector is a deterministic Rust tracing engine. In the web editor it runs locally in your browser tab as WebAssembly, and the desktop app and CLI run natively offline. Images never leave your device."
+            "text": "No. OpenVector is a deterministic Rust tracing engine that runs locally in your browser via WebAssembly or offline in the desktop app and CLI."
           }
         },
         {
           "@type": "Question",
-          "name": "Can you use both approaches in the same workflow?",
+          "name": "Can you use both in the same workflow?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Many teams use an LLM SVG model early on to explore concepts or clean up rough sketches, then switch to a deterministic tracer like OpenVector once a logo, icon or cut file is finalized and needs exact curves, exact colors or DXF export."
+            "text": "Yes. Use an LLM model early to clean up rough sketches or mock up ideas, then use a deterministic tracer once artwork is finalized and needs repeatable curves, locked brand colors or DXF export."
           }
         }
       ]
@@ -144,7 +144,7 @@
 </style>
 <style>
   /* Page styles: matches benchmark/index.html tokens and layout rhythm.
-     Blue (#2f6fec) stands for deterministic tracing engines; amber (#f2b134) stands for LLM SVG models. */
+     Blue (#2f6fec) marks deterministic tracing engines; amber (#f2b134) marks LLM SVG models. */
   .tvl {
     --tvl-det: #2f6fec;
     --tvl-llm: #f2b134;
@@ -154,39 +154,39 @@
     --tvl-ease: cubic-bezier(0.175, 0.885, 0.32, 1.1);
     padding-top: var(--nav);
   }
-  .tvl > section { padding-block: 64px; scroll-margin-top: var(--nav); }
+  .tvl > section { padding-block: 56px; scroll-margin-top: var(--nav); }
   .tvl > section + section { border-top: 1px solid var(--tvl-line); }
   .tvl :is(h2, h3, [id]) { scroll-margin-top: calc(var(--nav) + var(--s-5)); }
-  .tvl h2 { font-size: clamp(24px, 2.2vw, 30px); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 var(--s-4); }
-  .tvl h3 { font-size: 18px; line-height: 1.3; font-weight: 560; margin: 0 0 var(--s-3); color: var(--ink); }
-  .tvl p a, .tvl li a, .tvl dd a { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink) 40%, transparent); text-underline-offset: 3px; transition: text-decoration-color 150ms; }
-  .tvl p a:hover, .tvl li a:hover, .tvl dd a:hover { text-decoration-color: var(--ink); }
+  .tvl h2 { font-size: clamp(23px, 2.2vw, 29px); line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 var(--s-4); }
+  .tvl h3 { font-size: 18px; line-height: 1.3; font-weight: 560; margin: 0 0 var(--s-2); color: var(--ink); }
+  .tvl p a, .tvl li a { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink) 40%, transparent); text-underline-offset: 3px; transition: text-decoration-color 150ms; }
+  .tvl p a:hover, .tvl li a:hover { text-decoration-color: var(--ink); }
   .tvl code { font-family: var(--font-mono); font-size: 0.9em; color: var(--ink); }
-  .tvl-lead { margin: 0 0 var(--s-6); max-width: 68ch; color: var(--muted); font-size: 16px; line-height: 1.6; }
+  .tvl-lead { margin: 0 0 var(--s-5); max-width: 64ch; color: var(--muted); font-size: 15.5px; line-height: 1.55; }
 
-  /* Compact page header */
-  .tvl-top { padding-block: var(--s-7) var(--s-6); border-bottom: 1px solid var(--tvl-line); }
-  .tvl-top__row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-4) var(--s-7); }
-  .tvl-top h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.08; letter-spacing: -0.03em; margin: 0; max-width: 24ch; }
-  .tvl-top__lead { margin: var(--s-3) 0 0; max-width: 66ch; color: var(--muted); font-size: 16px; line-height: 1.58; }
+  /* Header + instant two-card visual summary */
+  .tvl-top { padding-block: var(--s-6) var(--s-6); border-bottom: 1px solid var(--tvl-line); }
+  .tvl-top__row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-4) var(--s-7); margin-bottom: var(--s-5); }
+  .tvl-top h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.08; letter-spacing: -0.03em; margin: 0; }
+  .tvl-top__lead { margin: var(--s-2) 0 0; max-width: 62ch; color: var(--muted); font-size: 16px; line-height: 1.55; }
   .tvl-top__meta { margin: 0; text-align: right; font-size: 13px; line-height: 1.7; color: var(--tvl-dim); }
   .tvl-top__meta a { color: var(--muted); text-decoration: none; }
   .tvl-top__meta a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
-  /* Core summary strip: two plain definitions side by side */
   .tvl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); }
   .tvl-box { background: var(--surface); border: 1px solid var(--tvl-line); border-radius: var(--r-md); padding: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
-  .tvl-box__head { display: flex; flex-direction: column; gap: 4px; }
-  .tvl-box__head h3 { margin: 0; font-size: 18px; display: inline-flex; align-items: center; gap: 8px; }
+  .tvl-box__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+  .tvl-box__head { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .tvl-box__head h2, .tvl-box__head h3 { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 560; display: inline-flex; align-items: center; gap: 8px; }
   .tvl-box__tools { font: 400 12px/1.4 var(--font-mono); color: var(--tvl-dim); }
-  .tvl-box p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+  .tvl-box__glyph { width: 92px; height: 40px; flex-shrink: 0; }
+  .tvl-box p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
 
-  /* Interactive demos */
+  /* Interactive visual demos */
   .tvl-demo + .tvl-demo { margin-top: var(--s-7); padding-top: var(--s-7); border-top: 1px solid var(--tvl-line); }
   .tvl-demo__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); margin-bottom: var(--s-4); }
-  .tvl-demo__title { margin: 0; }
-  .tvl-demo__title h3 { margin: 0 0 4px; font-size: 20px; }
-  .tvl-demo__title p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 60ch; }
+  .tvl-demo__title h3 { margin: 0 0 3px; font-size: 20px; }
+  .tvl-demo__title p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
   .tvl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .tvl-btn {
     all: unset; box-sizing: border-box; min-height: 36px; padding: 0 13px;
@@ -210,7 +210,7 @@
 
   .tvl-stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); }
   .tvl-card { background: var(--surface); border: 1px solid var(--tvl-line); border-radius: var(--r-md); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
-  .tvl-card__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); padding: 14px var(--s-5); border-bottom: 1px solid var(--tvl-line); flex-wrap: wrap; }
+  .tvl-card__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); padding: 13px var(--s-5); border-bottom: 1px solid var(--tvl-line); flex-wrap: wrap; }
   .tvl-card__name { font: 560 15px/1.3 var(--font-text); color: var(--ink); display: inline-flex; align-items: center; gap: 8px; }
   .tvl-swatch { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
   .tvl-swatch--det { background: var(--tvl-det); }
@@ -231,21 +231,29 @@
     display: grid;
     place-items: center;
   }
+  .tvl-canvas--paper {
+    background: #faf8f4;
+    background-image: radial-gradient(#e4dfd5 1px, transparent 1px);
+    background-size: 14px 14px;
+  }
   .tvl-canvas svg { width: 100%; max-width: 340px; height: auto; display: block; overflow: visible; }
   .tvl-layer { transition: transform 180ms var(--tvl-ease); }
   .tvl-ghost { opacity: 0; transition: opacity 150ms ease-out; pointer-events: none; }
   .tvl-stage.is-overlay .tvl-ghost { opacity: 1; }
   .tvl-hint-ring { transition: opacity 180ms ease-out; }
+  .tvl-sketch-src { display: none; }
+  .tvl-stage.is-source .tvl-sketch-out { display: none; }
+  .tvl-stage.is-source .tvl-sketch-src { display: inline; }
 
-  .tvl-card__body { padding: 16px var(--s-5) var(--s-5); display: flex; flex-direction: column; gap: 10px; flex: 1; }
-  .tvl-card__body p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .tvl-card__body { padding: 14px var(--s-5) var(--s-5); display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .tvl-card__body p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
   .tvl-snippet {
     margin: 0;
-    padding: 10px 12px;
+    padding: 9px 12px;
     background: #101114;
     border: 1px solid var(--tvl-line);
     border-radius: 8px;
-    font: 400 12px/1.6 var(--font-mono);
+    font: 400 12px/1.55 var(--font-mono);
     color: #c8cbd1;
     overflow-x: auto;
     white-space: pre;
@@ -253,26 +261,31 @@
   }
   .tvl-snippet em { font-style: normal; color: #7aa6ff; }
   .tvl-snippet b { font-weight: 500; color: #f6c458; }
-  .tvl-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font: 400 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--tvl-dim); padding-top: 4px; }
+  .tvl-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font: 400 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--tvl-dim); }
   .tvl-swatches { display: inline-flex; align-items: center; gap: 6px; }
   .tvl-swatches i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
   .tvl-note { margin: var(--s-4) 0 0; font-size: 13px; color: var(--tvl-dim); }
 
   /* Pipeline architecture section */
-  .tvl-pipes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+  .tvl-pipes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
   .tvl-pipe { background: var(--surface); border: 1px solid var(--tvl-line); border-radius: var(--r-md); padding: var(--s-5); min-width: 0; max-width: 100%; }
-  .tvl-pipe__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-4); }
+  .tvl-pipe__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
   .tvl-pipe__head h3 { margin: 0; display: inline-flex; align-items: center; gap: 8px; }
   .tvl-pipe__head span { font: 400 12px/1.4 var(--font-mono); color: var(--tvl-dim); }
-  .tvl-pipe__svg-wrap { overflow-x: auto; max-width: 100%; margin-bottom: var(--s-4); -webkit-overflow-scrolling: touch; }
+  .tvl-pipe__svg-wrap { overflow-x: auto; max-width: 100%; margin-bottom: var(--s-3); -webkit-overflow-scrolling: touch; }
   .tvl-pipe__svg { display: block; width: 100%; min-width: 640px; height: auto; }
-  .tvl-pipe p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.62; max-width: 78ch; }
-  .tvl-pipe p + p { margin-top: 10px; }
+  .tvl-pipe p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; max-width: 76ch; }
 
-  /* Comparison table (mirrors benchmark/index.html .bm-table) */
+  /* Visual scorecards for "Why one benchmark breaks" */
+  .tvl-score { background: #131418; border: 1px solid var(--tvl-line); border-radius: 10px; padding: 14px; }
+  .tvl-score svg { display: block; width: 100%; height: auto; }
+  .tvl-analogy { margin: var(--s-5) 0 0; font-size: 15px; line-height: 1.55; color: var(--muted); max-width: 72ch; }
+  .tvl-analogy strong { color: var(--ink); font-weight: 560; }
+
+  /* Compact comparison table */
   .tvl-scroll { overflow-x: auto; }
-  .tvl-table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.55; }
-  .tvl-table :is(th, td) { padding: 15px 18px 15px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--tvl-line); }
+  .tvl-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  .tvl-table :is(th, td) { padding: 13px 18px 13px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--tvl-line); }
   .tvl-table :is(th, td):last-child { padding-right: 0; }
   .tvl-table thead th { padding-block: 10px 12px; font: 560 13.5px/1.4 var(--font-text); color: var(--ink); border-bottom-color: var(--tvl-line-2); }
   .tvl-table tbody th { width: 20%; font-weight: 540; color: var(--ink); }
@@ -281,21 +294,31 @@
   .tvl-table tbody tr:hover { background: color-mix(in oklab, var(--surface) 70%, transparent); }
   .tvl-col-head { display: inline-flex; align-items: center; gap: 8px; }
 
-  /* Benchmark incompatibility & decision sections */
-  .tvl-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; }
-  .tvl-list li { padding: 14px 0; border-top: 1px solid var(--tvl-line); color: var(--muted); font-size: 15px; line-height: 1.58; }
-  .tvl-list li:last-child { padding-bottom: 0; }
-  .tvl-list li strong { color: var(--ink); font-weight: 540; }
+  /* Visual icon checklist for "Which one fits your job" */
+  .tvl-pick-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; }
+  .tvl-pick-list li {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start;
+    padding: 12px 0; border-top: 1px solid var(--tvl-line);
+    color: var(--muted); font-size: 14.5px; line-height: 1.5;
+  }
+  .tvl-pick-list li:last-child { padding-bottom: 0; }
+  .tvl-pick-list svg { width: 18px; height: 18px; margin-top: 2px; color: var(--ink); opacity: .82; }
+  .tvl-pick-list strong { color: var(--ink); font-weight: 540; }
 
-  .tvl-callout { margin-top: var(--s-5); padding: var(--s-5); background: var(--surface); border: 1px solid var(--tvl-line); border-radius: var(--r-md); }
-  .tvl-callout h3 { margin: 0 0 8px; font-size: 16px; }
-  .tvl-callout p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; max-width: 78ch; }
+  .tvl-photo {
+    margin-top: var(--s-5); padding: var(--s-4) var(--s-5);
+    background: var(--surface); border: 1px solid var(--tvl-line); border-radius: var(--r-md);
+    display: flex; align-items: center; gap: var(--s-4);
+  }
+  .tvl-photo svg { width: 48px; height: 36px; flex-shrink: 0; }
+  .tvl-photo p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+  .tvl-photo strong { color: var(--ink); font-weight: 560; }
 
-  /* FAQ list */
+  /* Compact FAQ grid */
   .tvl-faq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gutter); }
-  .tvl-faq__item { padding: var(--s-5) 0; border-top: 1px solid var(--tvl-line); }
-  .tvl-faq__item h3 { font-size: 16px; margin: 0 0 8px; color: var(--ink); }
-  .tvl-faq__item p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .tvl-faq__item { padding: var(--s-4) 0; border-top: 1px solid var(--tvl-line); }
+  .tvl-faq__item h3 { font-size: 15.5px; margin: 0 0 6px; color: var(--ink); }
+  .tvl-faq__item p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
 
   /* Footer overrides (matches benchmark/index.html) */
   footer.closing.footer--sun { height: auto; min-height: 0; }
@@ -317,18 +340,19 @@
   @media (max-width: 959px) {
     .tvl-top__meta { text-align: left; }
     .tvl-pair, .tvl-stage, .tvl-faq { grid-template-columns: 1fr; }
-    .tvl > section { padding-block: var(--s-8); }
+    .tvl > section { padding-block: var(--s-7); }
   }
   @media (max-width: 639px) {
-    .tvl > section { padding-block: var(--s-7); }
-    .tvl-top { padding-block: var(--s-6) var(--s-5); }
-    .tvl-box, .tvl-pipe, .tvl-callout { padding: var(--s-4); }
+    .tvl > section { padding-block: var(--s-6); }
+    .tvl-top { padding-block: var(--s-5) var(--s-5); }
+    .tvl-box, .tvl-pipe { padding: var(--s-4); }
     .tvl-card__top, .tvl-card__body { padding-inline: var(--s-4); }
+    .tvl-photo { flex-direction: column; align-items: flex-start; gap: var(--s-3); padding: var(--s-4); }
     .tvl-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .tvl-table tbody tr { display: block; padding: 14px 0; border-bottom: 1px solid var(--tvl-line); }
-    .tvl-table tbody th, .tvl-table tbody td { display: block; width: auto; padding: 4px 0; border: 0; }
-    .tvl-table tbody th { font-size: 15px; margin-bottom: 4px; }
-    .tvl-table tbody td::before { content: attr(data-label); display: block; font: 500 12px/1.3 var(--font-mono); color: var(--tvl-dim); margin-bottom: 2px; margin-top: 6px; }
+    .tvl-table tbody tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--tvl-line); }
+    .tvl-table tbody th, .tvl-table tbody td { display: block; width: auto; padding: 3px 0; border: 0; }
+    .tvl-table tbody th { font-size: 15px; margin-bottom: 3px; }
+    .tvl-table tbody td::before { content: attr(data-label); display: block; font: 500 12px/1.3 var(--font-mono); color: var(--tvl-dim); margin-bottom: 2px; margin-top: 5px; }
     .tvl-table tbody td[data-kind="det"]::before { color: #7aa6ff; }
     .tvl-table tbody td[data-kind="llm"]::before { color: #f6c458; }
   }
@@ -368,45 +392,66 @@
       <div class="tvl-top__row">
         <div>
           <h1>Tracing engines vs. LLM SVG models</h1>
-          <p class="tvl-top__lead">Both take an image and hand you an SVG file, so people often ask which one is better. They do not do the same job. A deterministic tracing engine measures the pixels in front of it and fits exact curves to their borders. An LLM SVG model looks at the picture and writes fresh vector code from scratch, the way an illustrator redraws a reference by eye.</p>
+          <p class="tvl-top__lead">Both take an image and hand you an SVG, yet one measures pixels with curve math while the other redraws the picture from scratch.</p>
         </div>
-        <p class="tvl-top__meta">Updated 9 Dec 2026<br><a href="#demo">Visual tests</a> · <a href="#how-they-work">How they work</a> · <a href="#compare">Comparison</a> · <a href="#which-to-pick">Which to pick</a></p>
+        <p class="tvl-top__meta">Updated 9 Dec 2026<br><a href="#demo">Visual tests</a> · <a href="#how-they-work">Pipelines</a> · <a href="#not-comparable">Benchmarks</a> · <a href="#compare">Table</a> · <a href="#which-to-pick">Which to pick</a></p>
+      </div>
+
+      <div class="tvl-pair">
+        <div class="tvl-box">
+          <div class="tvl-box__top">
+            <div class="tvl-box__head">
+              <h2><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Deterministic tracing engine</h2>
+              <span class="tvl-box__tools">OpenVector · Vectorizer.com · VTracer · Potrace</span>
+            </div>
+            <svg class="tvl-box__glyph" viewBox="0 0 92 40" aria-hidden="true">
+              <rect x="2" y="6" width="8" height="8" fill="#2f6fec" opacity=".45"/>
+              <rect x="10" y="6" width="8" height="8" fill="#2f6fec" opacity=".8"/>
+              <rect x="2" y="14" width="8" height="8" fill="#2f6fec" opacity=".8"/>
+              <rect x="10" y="14" width="8" height="8" fill="#2f6fec"/>
+              <rect x="18" y="14" width="8" height="8" fill="#2f6fec" opacity=".6"/>
+              <rect x="10" y="22" width="8" height="8" fill="#2f6fec" opacity=".8"/>
+              <rect x="18" y="22" width="8" height="8" fill="#2f6fec"/>
+              <path d="M36 20h14m-4-4 4 4-4 4" fill="none" stroke="#6b6e75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M60 30 C60 12 72 8 86 10" fill="none" stroke="#2f6fec" stroke-width="2.2"/>
+              <circle cx="60" cy="30" r="2.8" fill="#ffffff" stroke="#2f6fec" stroke-width="1.5"/>
+              <circle cx="71" cy="12" r="2.8" fill="#ffffff" stroke="#2f6fec" stroke-width="1.5"/>
+              <circle cx="86" cy="10" r="2.8" fill="#ffffff" stroke="#2f6fec" stroke-width="1.5"/>
+            </svg>
+          </div>
+          <p>Works like a precision scanner that fits Bezier curves around visible pixel edges. Same image and settings always output the same geometry.</p>
+        </div>
+        <div class="tvl-box">
+          <div class="tvl-box__top">
+            <div class="tvl-box__head">
+              <h2><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>LLM SVG model</h2>
+              <span class="tvl-box__tools">QuiverAI Arrow · Unlimited-SVG · StarVector</span>
+            </div>
+            <svg class="tvl-box__glyph" viewBox="0 0 92 40" aria-hidden="true">
+              <rect x="2" y="8" width="24" height="24" rx="5" fill="#f2b134" opacity=".2" stroke="#f2b134" stroke-width="1.3"/>
+              <circle cx="14" cy="20" r="6" fill="#f2b134" opacity=".85"/>
+              <path d="M34 20h14m-4-4 4 4-4 4" fill="none" stroke="#6b6e75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="54" y="6" width="36" height="11" rx="3" fill="#2c2415" stroke="#f2b134" stroke-width="1"/>
+              <text x="72" y="14" text-anchor="middle" fill="#f7d07a" font-family="Geist Mono, monospace" font-size="7.5">&lt;rect&gt;</text>
+              <rect x="54" y="21" width="36" height="11" rx="3" fill="#2c2415" stroke="#f2b134" stroke-width="1"/>
+              <text x="72" y="29" text-anchor="middle" fill="#f7d07a" font-family="Geist Mono, monospace" font-size="7.5">&lt;text&gt;</text>
+            </svg>
+          </div>
+          <p>Works like a sketch artist writing fresh SVG code token by token. It can infer hidden shapes and clean up rough drawings, yet exact proportions and colors can drift.</p>
+        </div>
       </div>
     </div>
   </header>
 
-  <section aria-labelledby="tldr-h">
-    <div class="wrap">
-      <h2 id="tldr-h">The difference in two sentences</h2>
-      <div class="tvl-pair">
-        <div class="tvl-box">
-          <div class="tvl-box__head">
-            <h3><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Deterministic tracing engine</h3>
-            <span class="tvl-box__tools">OpenVector · Vectorizer.com · VTracer · Potrace</span>
-          </div>
-          <p>It works like a precision scanner that groups the pixels you give it into color regions and fits Bezier curves around their exact visible edges. The same image and settings always produce the exact same geometry, down to the last decimal.</p>
-        </div>
-        <div class="tvl-box">
-          <div class="tvl-box__head">
-            <h3><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>LLM SVG model</h3>
-            <span class="tvl-box__tools">QuiverAI Arrow · Unlimited-SVG · StarVector</span>
-          </div>
-          <p>It works like a sketch artist that encodes your picture into visual tokens and generates brand-new SVG code one token at a time. It can infer hidden shapes behind overlaps and write tidy primitives, yet proportions, colors and small lettering can drift on every run.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section id="demo" aria-labelledby="demo-h">
     <div class="wrap">
-      <h2 id="demo-h">Two quick visual tests</h2>
-      <p class="tvl-lead">Both methods can produce an SVG that looks similar at a glance, yet the files inside behave very differently once you open them in Figma, Illustrator or a laser cutter.</p>
+      <h2 id="demo-h">See the difference in three tests</h2>
 
       <div class="tvl-demo">
         <div class="tvl-demo__bar">
           <div class="tvl-demo__title">
             <h3>The hidden-corner test</h3>
-            <p>Start with one flat image of an amber circle sitting in front of a blue square. Pull the two shapes apart to see what each tool actually built.</p>
+            <p>Pull an amber circle off a blue square to see what sits underneath.</p>
           </div>
           <div class="tvl-controls" role="group" aria-label="Layer separation">
             <button class="tvl-btn" type="button" data-sep="0" aria-pressed="false">Assembled</button>
@@ -439,7 +484,7 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>A tracer never invents pixels that are covered up. Where the amber circle sat on top, the blue region stops cleanly along the shared curve. Exporting with a cutout layout writes those non-overlapping pieces for vinyl plotters and laser cutters, while the default stacked layout overlaps enclosed shapes; see <a href="/svg-for-cutting-machines/">SVG for cutting machines</a> for cutout and backing-shape settings.</p>
+              <p>Traces only visible pixels. Exporting a cutout layout writes non-overlapping pieces for cutters (the default stacked layout overlaps enclosed shapes; see <a href="/svg-for-cutting-machines/">cutting machine settings</a>).</p>
               <pre class="tvl-snippet"><code>&lt;path fill="<em>#2f6fec</em>" d="M 72 36 H 150 ... C 138 74 117 106 117 146 Z"/&gt;
 &lt;path fill="<em>#f2b134</em>" d="M 168 74 C 198 74 222 98 222 128 ... Z"/&gt;</code></pre>
             </div>
@@ -448,7 +493,7 @@
           <div class="tvl-card">
             <div class="tvl-card__top">
               <span class="tvl-card__name"><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>LLM SVG model</span>
-              <span class="tvl-card__tag">Inferred hidden shape</span>
+              <span class="tvl-card__tag">Inferred hidden corner</span>
             </div>
             <div class="tvl-canvas">
               <svg viewBox="0 0 280 210" role="img" aria-label="Complete blue square inferred behind an amber circle">
@@ -463,7 +508,7 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>An LLM recognizes "a blue rounded square behind an amber circle." It reconstructs the hidden bottom-right corner that never appeared in the source pixels, so moving the circle in a design editor leaves an intact square behind it.</p>
+              <p>Guesses the hidden corner behind the circle and emits two intact shapes, so dragging the circle in Figma leaves a complete square behind it.</p>
               <pre class="tvl-snippet"><code>&lt;g id="<b>card</b>"&gt;&lt;rect x="56" y="36" width="110" height="110" fill="<b>#3574ee</b>"/&gt;&lt;/g&gt;
 &lt;g id="<b>badge</b>"&gt;&lt;circle cx="168" cy="128" r="54" fill="<b>#efb33a</b>"/&gt;&lt;/g&gt;</code></pre>
             </div>
@@ -475,7 +520,7 @@
         <div class="tvl-demo__bar">
           <div class="tvl-demo__title">
             <h3>The run-it-twice test</h3>
-            <p>Feed the same crisp brand mark into both systems repeatedly. Watch whether the curves, letter spacing and hex colors hold still.</p>
+            <p>Convert the same crisp logo repeatedly and toggle the original outline to inspect drift.</p>
           </div>
           <div class="tvl-controls">
             <button class="tvl-btn tvl-btn--action" type="button" id="rerun-btn">Run again</button>
@@ -490,15 +535,13 @@
               <span class="tvl-card__tag" id="det-run-tag">Run 1 · Identical output</span>
             </div>
             <div class="tvl-canvas">
-              <svg viewBox="0 0 260 140" role="img" aria-label="Geometric brand mark traced with exact geometry and zero drift across runs">
-                <!-- Exact traced mark -->
+              <svg viewBox="0 0 260 140" role="img" aria-label="Geometric brand mark traced with repeatable coordinates across runs">
                 <rect x="26" y="26" width="88" height="88" rx="14" fill="#1f4e5a"/>
                 <rect x="44" y="46" width="52" height="10" rx="3" fill="#f2b134"/>
                 <rect x="44" y="65" width="38" height="10" rx="3" fill="#ffffff"/>
                 <rect x="44" y="84" width="52" height="10" rx="3" fill="#e2603b"/>
                 <text x="132" y="68" fill="#17181b" font-family="Mona Sans, system-ui, sans-serif" font-size="24" font-weight="600" letter-spacing="-0.02em">ACME</text>
                 <text x="133" y="92" fill="#1f4e5a" font-family="Geist Mono, monospace" font-size="14" font-weight="500" letter-spacing="0.08em">SPEC 04</text>
-                <!-- Source reference ghost -->
                 <g class="tvl-ghost" fill="none" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 2">
                   <rect x="26" y="26" width="88" height="88" rx="14"/>
                   <rect x="44" y="46" width="52" height="10" rx="3"/>
@@ -509,9 +552,9 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>Run it once on your laptop, then run it again six months later in a Linux CI container with the same settings. Every path coordinate and palette swatch stays repeatable, and you can inspect or lock exact brand hex colors in the palette before exporting.</p>
+              <p>Same settings give the exact same coordinates on every machine, and you can lock exact brand hex colors in the palette before exporting.</p>
               <div class="tvl-status">
-                <span class="tvl-swatches" aria-label="Exact palette colors"><i style="background:#1f4e5a"></i><i style="background:#f2b134"></i><i style="background:#e2603b"></i><code>#1F4E5A #F2B134 #E2603B</code></span>
+                <span class="tvl-swatches" aria-label="Locked palette colors"><i style="background:#1f4e5a"></i><i style="background:#f2b134"></i><i style="background:#e2603b"></i><code>#1F4E5A #F2B134 #E2603B</code></span>
                 <span id="det-hash">sha256: 4a91…e20c</span>
               </div>
             </div>
@@ -532,7 +575,6 @@
                   <text x="130" y="66" fill="#1c1e22" font-family="Mona Sans, system-ui, sans-serif" font-size="23" font-weight="600" letter-spacing="0.02em">ACME</text>
                   <text x="131" y="94" fill="#255764" font-family="Geist Mono, monospace" font-size="13" font-weight="500" letter-spacing="0.14em">SPEC 04</text>
                 </g>
-                <!-- Exact original reference outline to reveal subtle drift -->
                 <g class="tvl-ghost" fill="none" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 2">
                   <rect x="26" y="26" width="88" height="88" rx="14"/>
                   <rect x="44" y="46" width="52" height="10" rx="3"/>
@@ -543,7 +585,7 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>Because the model predicts SVG code token by token, each pass draws a fresh approximation. Corner radii, bar widths, hex codes and letter spacing shift slightly, and dense small text can misspell or collapse.</p>
+              <p>Each pass predicts new SVG tokens from scratch, so corner radii, hex colors, bar widths and small text spacing shift slightly on every run.</p>
               <div class="tvl-status" aria-live="polite">
                 <span class="tvl-swatches" id="llm-swatches"><i style="background:#255764"></i><i style="background:#efb63d"></i><i style="background:#df6442"></i><code>#255764 #EFB63D #DF6442</code></span>
                 <span id="llm-drift">delta: ~3.2 px · new code</span>
@@ -551,7 +593,81 @@
             </div>
           </div>
         </div>
-        <p class="tvl-note">Schematic diagrams of how each mechanism behaves on the same input, not live captures from a specific vendor.</p>
+      </div>
+
+      <div class="tvl-demo">
+        <div class="tvl-demo__bar">
+          <div class="tvl-demo__title">
+            <h3>The rough-sketch test</h3>
+            <p>Give both tools a crooked marker sketch on paper to see where an LLM wins.</p>
+          </div>
+          <div class="tvl-controls" role="group" aria-label="Rough sketch view">
+            <button class="tvl-btn" type="button" data-sketch="out" aria-pressed="true">Compare outputs</button>
+            <button class="tvl-btn" type="button" data-sketch="src" aria-pressed="false">Show source sketch</button>
+          </div>
+        </div>
+
+        <div class="tvl-stage" id="sketch-stage">
+          <div class="tvl-card">
+            <div class="tvl-card__top">
+              <span class="tvl-card__name"><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Deterministic tracing engine</span>
+              <span class="tvl-card__tag">Copies every wobble literally</span>
+            </div>
+            <div class="tvl-canvas tvl-canvas--paper">
+              <svg viewBox="0 0 260 150" role="img" aria-label="Deterministic trace preserving every crooked hand-drawn line and smudge of a paper sketch">
+                <g class="tvl-sketch-out">
+                  <path d="M56 76 C84 54 106 33 128 24 C153 38 179 56 203 73 C196 77 190 77 187 77 L184 126 C150 129 111 124 72 128 L75 79 C67 80 61 79 56 76 Z" fill="none" stroke="#1e2430" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M114 125 L112 91 C124 89 135 90 144 93 L146 126" fill="none" stroke="#1e2430" stroke-width="4.4" stroke-linecap="round"/>
+                  <circle cx="216" cy="40" r="3.4" fill="#1e2430"/>
+                  <path d="M40 112 c5-2 9 1 4 4" fill="none" stroke="#1e2430" stroke-width="3" stroke-linecap="round"/>
+                  <circle cx="56" cy="76" r="2.5" fill="#2f6fec"/>
+                  <circle cx="128" cy="24" r="2.5" fill="#2f6fec"/>
+                  <circle cx="203" cy="73" r="2.5" fill="#2f6fec"/>
+                  <circle cx="184" cy="126" r="2.5" fill="#2f6fec"/>
+                  <circle cx="72" cy="128" r="2.5" fill="#2f6fec"/>
+                </g>
+                <g class="tvl-sketch-src">
+                  <path d="M56 76 C84 54 106 33 128 24 C153 38 179 56 203 73 C196 77 190 77 187 77 L184 126 C150 129 111 124 72 128 L75 79 C67 80 61 79 56 76 Z" fill="none" stroke="#525660" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".82"/>
+                  <path d="M114 125 L112 91 C124 89 135 90 144 93 L146 126" fill="none" stroke="#525660" stroke-width="4.6" stroke-linecap="round" opacity=".82"/>
+                  <circle cx="216" cy="40" r="3.4" fill="#525660" opacity=".7"/>
+                  <path d="M40 112 c5-2 9 1 4 4" fill="none" stroke="#525660" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+                  <text x="130" y="144" text-anchor="middle" fill="#6b6e75" font-family="Geist Mono, monospace" font-size="10">Source: wobbly marker sketch + ink specks</text>
+                </g>
+              </svg>
+            </div>
+            <div class="tvl-card__body">
+              <p>A tracer does not know you meant to draw a symmetrical house icon. It faithfully turns your crooked marker lines and stray specks into smooth paths.</p>
+            </div>
+          </div>
+
+          <div class="tvl-card">
+            <div class="tvl-card__top">
+              <span class="tvl-card__name"><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>LLM SVG model</span>
+              <span class="tvl-card__tag">Straightens and cleans up</span>
+            </div>
+            <div class="tvl-canvas tvl-canvas--paper">
+              <svg viewBox="0 0 260 150" role="img" aria-label="LLM redraw turning a crooked house sketch into a symmetrical geometric icon">
+                <g class="tvl-sketch-out">
+                  <polygon points="130,24 62,76 198,76" fill="none" stroke="#1e2430" stroke-width="5" stroke-linejoin="round"/>
+                  <rect x="78" y="76" width="104" height="50" fill="none" stroke="#1e2430" stroke-width="5" stroke-linejoin="round"/>
+                  <rect x="114" y="92" width="32" height="34" rx="3" fill="none" stroke="#1e2430" stroke-width="4.5"/>
+                </g>
+                <g class="tvl-sketch-src">
+                  <path d="M56 76 C84 54 106 33 128 24 C153 38 179 56 203 73 C196 77 190 77 187 77 L184 126 C150 129 111 124 72 128 L75 79 C67 80 61 79 56 76 Z" fill="none" stroke="#525660" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".82"/>
+                  <path d="M114 125 L112 91 C124 89 135 90 144 93 L146 126" fill="none" stroke="#525660" stroke-width="4.6" stroke-linecap="round" opacity=".82"/>
+                  <circle cx="216" cy="40" r="3.4" fill="#525660" opacity=".7"/>
+                  <path d="M40 112 c5-2 9 1 4 4" fill="none" stroke="#525660" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+                  <text x="130" y="144" text-anchor="middle" fill="#6b6e75" font-family="Geist Mono, monospace" font-size="10">Source: wobbly marker sketch + ink specks</text>
+                </g>
+              </svg>
+            </div>
+            <div class="tvl-card__body">
+              <p>An LLM recognizes "house icon," drops the stray ink dots, levels the roof, and writes symmetrical geometric primitives instead of tracing the wobbles.</p>
+            </div>
+          </div>
+        </div>
+
+        <p class="tvl-note">Schematic diagrams showing how each mechanism behaves on the same input, not live captures from a specific vendor.</p>
       </div>
     </div>
   </section>
@@ -559,8 +675,6 @@
   <section id="how-they-work" aria-labelledby="pipes-h">
     <div class="wrap">
       <h2 id="pipes-h">Two different machines under the hood</h2>
-      <p class="tvl-lead">Once you look at how each pipeline turns a grid of pixels into vector text, the tradeoffs stop being surprising.</p>
-
       <div class="tvl-pipes">
         <div class="tvl-pipe">
           <div class="tvl-pipe__head">
@@ -587,7 +701,7 @@
 
                 <rect x="306" y="14" width="124" height="68" rx="8" fill="#141518" stroke="#32343c"/>
                 <text x="368" y="44" text-anchor="middle" fill="#e4e5e7" font-size="13" font-weight="550">Regions</text>
-                <text x="368" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">Trace borders</text>
+                <text x="368" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">Walk borders</text>
                 <line x1="430" y1="48" x2="456" y2="48" stroke="#5a88ee" stroke-width="1.5" marker-end="url(#arr-det)"/>
 
                 <rect x="458" y="14" width="124" height="68" rx="8" fill="#141518" stroke="#32343c"/>
@@ -601,19 +715,18 @@
                 <line x1="734" y1="48" x2="760" y2="48" stroke="#5a88ee" stroke-width="1.5" marker-end="url(#arr-det)"/>
 
                 <rect x="762" y="14" width="116" height="68" rx="8" fill="#1c2740" stroke="#2f6fec"/>
-                <text x="820" y="44" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="550">Exact vector</text>
+                <text x="820" y="44" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="550">Vector file</text>
                 <text x="820" y="63" text-anchor="middle" fill="#a8c4ff" font-size="11" font-family="Geist Mono, monospace">SVG PDF DXF</text>
               </g>
             </svg>
           </div>
-          <p>A deterministic engine reads every pixel in the bitmap as coordinates and color values. It chooses a palette, assigns each pixel to a color region, walks the pixel staircases along every border, smooths them while preserving sharp corners, and fits cubic Bezier curves within a bounded error limit. <a href="/how-tracing-works/">How image tracing works</a> walks through all five stages in OpenVector on a real 120 pixel logo.</p>
-          <p>Nothing in this pipeline knows what a "sun," a "letter A," or a "button" is. That blindness is both its strength and its limit. It cannot hallucinate new shapes or invent different letters, and it runs offline in milliseconds, yet palette reduction or a high minimum-region threshold can still merge tiny details unless you check the preview and tune settings. It also cannot guess what sits behind an overlapping object.</p>
+          <p>Measures pixels directly and never hallucinates new shapes, though palette limits or high minimum-region thresholds can merge tiny specks unless you check the preview. <a href="/how-tracing-works/">See OpenVector's five stages on a real logo</a>.</p>
         </div>
 
         <div class="tvl-pipe">
           <div class="tvl-pipe__head">
             <h3><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>LLM SVG generation pipeline</h3>
-            <span>GPU / Cloud API · Multimodal next-token prediction</span>
+            <span>GPU / Cloud API · Vision tokens to XML decoding</span>
           </div>
           <div class="tvl-pipe__svg-wrap">
             <svg class="tvl-pipe__svg" viewBox="0 0 880 96" role="img" aria-label="LLM SVG generation pipeline: input image, vision encoder compressing to visual tokens, autoregressive language model predicting SVG tokens, generated SVG code">
@@ -628,35 +741,97 @@
                 <text x="75" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">Pixels or sketch</text>
                 <line x1="148" y1="48" x2="180" y2="48" stroke="#f2b134" stroke-width="1.5" marker-end="url(#arr-llm)"/>
 
-                <rect x="182" y="14" width="206" height="68" rx="8" fill="#141518" stroke="#32343c"/>
-                <text x="285" y="44" text-anchor="middle" fill="#e4e5e7" font-size="13" font-weight="550">Vision encoder</text>
-                <text x="285" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">Compresses to visual tokens</text>
-                <line x1="388" y1="48" x2="420" y2="48" stroke="#f2b134" stroke-width="1.5" marker-end="url(#arr-llm)"/>
+                <rect x="182" y="14" width="212" height="68" rx="8" fill="#141518" stroke="#32343c"/>
+                <text x="288" y="44" text-anchor="middle" fill="#e4e5e7" font-size="13" font-weight="550">Vision encoder</text>
+                <text x="288" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">e.g. 1,024 tokens (Unlimited-SVG)</text>
+                <line x1="394" y1="48" x2="424" y2="48" stroke="#f2b134" stroke-width="1.5" marker-end="url(#arr-llm)"/>
 
-                <rect x="422" y="14" width="232" height="68" rx="8" fill="#141518" stroke="#32343c"/>
-                <text x="538" y="44" text-anchor="middle" fill="#e4e5e7" font-size="13" font-weight="550">Language model decoder</text>
-                <text x="538" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">Samples SVG XML token by token</text>
-                <line x1="654" y1="48" x2="686" y2="48" stroke="#f2b134" stroke-width="1.5" marker-end="url(#arr-llm)"/>
+                <rect x="426" y="14" width="234" height="68" rx="8" fill="#141518" stroke="#32343c"/>
+                <text x="543" y="44" text-anchor="middle" fill="#e4e5e7" font-size="13" font-weight="550">Language model decoder</text>
+                <text x="543" y="63" text-anchor="middle" fill="#8b8d93" font-size="11" font-family="Geist Mono, monospace">temperature · top_p (QuiverAI)</text>
+                <line x1="660" y1="48" x2="690" y2="48" stroke="#f2b134" stroke-width="1.5" marker-end="url(#arr-llm)"/>
 
-                <rect x="688" y="14" width="190" height="68" rx="8" fill="#302716" stroke="#f2b134"/>
-                <text x="783" y="44" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="550">Redrawn SVG code</text>
-                <text x="783" y="63" text-anchor="middle" fill="#f7d07a" font-size="11" font-family="Geist Mono, monospace">&lt;g&gt; &lt;rect&gt; &lt;text&gt; &lt;path&gt;</text>
+                <rect x="692" y="14" width="186" height="68" rx="8" fill="#302716" stroke="#f2b134"/>
+                <text x="785" y="44" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="550">Redrawn SVG code</text>
+                <text x="785" y="63" text-anchor="middle" fill="#f7d07a" font-size="11" font-family="Geist Mono, monospace">&lt;g&gt; &lt;rect&gt; &lt;text&gt; &lt;path&gt;</text>
               </g>
             </svg>
           </div>
-          <p>An LLM vectorizer feeds the image through a vision encoder that compresses the whole canvas into a compact sequence of visual tokens. For instance, Baidu's Unlimited-SVG compresses a 2048 by 2048 image into 1,024 vision tokens and then decodes thousands of SVG tokens with a mixture-of-experts language model. QuiverAI's Arrow API exposes standard language-model sampling parameters like <code>temperature</code>, <code>top_p</code> and <code>presence_penalty</code> on its image-to-SVG endpoint.</p>
-          <p>Because the decoder is a language model trained on structured SVG code, it can emit clean <code>&lt;rect&gt;</code>, <code>&lt;circle&gt;</code>, <code>&lt;linearGradient&gt;</code> and <code>&lt;text&gt;</code> elements, separate foreground from background, and turn a rough sketch into tidy artwork. Because it is sampling plausible code rather than walking exact pixel borders, it cannot guarantee exact coordinates, exact brand colors or repeatable output.</p>
+          <p>Compresses the canvas into visual tokens and predicts SVG XML one token at a time. That enables clean primitives and inferred layers, while sacrificing exact pixel coordinates and repeatability.</p>
         </div>
       </div>
     </div>
   </section>
 
+  <section id="not-comparable" aria-labelledby="bench-why-h">
+    <div class="wrap">
+      <h2 id="bench-why-h">Why one benchmark cannot rank both</h2>
+      <div class="tvl-pair">
+        <div class="tvl-box">
+          <div class="tvl-box__head">
+            <h3><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Pixel fidelity scorecard</h3>
+            <span class="tvl-box__tools">vectorbench · ΔE00 color error &amp; SSIM</span>
+          </div>
+          <div class="tvl-score">
+            <svg viewBox="0 0 420 124" role="img" aria-label="Pixel fidelity scorecard showing a 4 pixel shifted circle heavily penalized on pixel error while a deterministic trace scores high">
+              <!-- Mini diff illustration -->
+              <rect x="6" y="10" width="96" height="104" rx="8" fill="#ffffff"/>
+              <circle cx="52" cy="62" r="30" fill="#f2b134"/>
+              <circle cx="56" cy="62" r="30" fill="none" stroke="#e11d48" stroke-width="2" stroke-dasharray="3 2"/>
+              <text x="54" y="106" text-anchor="middle" fill="#525660" font-family="Geist Mono, monospace" font-size="9">4 px shift</text>
+              <!-- Bars -->
+              <g font-family="Mona Sans, system-ui, sans-serif">
+                <text x="122" y="34" fill="#e4e5e7" font-size="12.5" font-weight="540">Deterministic trace</text>
+                <rect x="122" y="42" width="286" height="12" rx="4" fill="#23252c"/>
+                <rect x="122" y="42" width="276" height="12" rx="4" fill="#2f6fec"/>
+                <text x="408" y="34" text-anchor="end" fill="#8cb4ff" font-family="Geist Mono, monospace" font-size="11">exact overlap</text>
+
+                <text x="122" y="84" fill="#e4e5e7" font-size="12.5" font-weight="540">LLM redraw (shifted 4 px)</text>
+                <rect x="122" y="92" width="286" height="12" rx="4" fill="#23252c"/>
+                <rect x="122" y="92" width="118" height="12" rx="4" fill="#f2b134"/>
+                <text x="408" y="84" text-anchor="end" fill="#f6c458" font-family="Geist Mono, monospace" font-size="11">high pixel error</text>
+              </g>
+            </svg>
+          </div>
+          <p>Benchmarks like <a href="/benchmark/">vectorbench</a> grade pixel-for-pixel match. A tidy LLM <code>&lt;circle&gt;</code> shifted by four pixels fails badly even if it looks clean to your eye.</p>
+        </div>
+
+        <div class="tvl-box">
+          <div class="tvl-box__head">
+            <h3><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>Semantic editability scorecard</h3>
+            <span class="tvl-box__tools">Figma layers · primitives &amp; live &lt;text&gt;</span>
+          </div>
+          <div class="tvl-score">
+            <svg viewBox="0 0 420 124" role="img" aria-label="Layer tree comparison showing flat color paths from a tracer beside named groups and live text from an LLM">
+              <rect x="6" y="8" width="194" height="108" rx="7" fill="#1b1c21" stroke="#2d2f37"/>
+              <text x="18" y="28" fill="#8cb4ff" font-family="Geist Mono, monospace" font-size="10.5" font-weight="500">Tracer layers</text>
+              <text x="18" y="50" fill="#a9abb0" font-family="Geist Mono, monospace" font-size="11">&lt;path&gt; #1f4e5a</text>
+              <text x="18" y="70" fill="#a9abb0" font-family="Geist Mono, monospace" font-size="11">&lt;path&gt; #f2b134</text>
+              <text x="18" y="90" fill="#a9abb0" font-family="Geist Mono, monospace" font-size="11">&lt;path&gt; glyph-A</text>
+              <text x="18" y="107" fill="#6b6e75" font-family="Geist Mono, monospace" font-size="9.5">flat regions, no font</text>
+
+              <rect x="218" y="8" width="196" height="108" rx="7" fill="#1b1c21" stroke="#3c331f"/>
+              <text x="230" y="28" fill="#f6c458" font-family="Geist Mono, monospace" font-size="10.5" font-weight="500">LLM layers</text>
+              <text x="230" y="50" fill="#e4e5e7" font-family="Geist Mono, monospace" font-size="11">▾ &lt;g id="logo"&gt;</text>
+              <text x="244" y="70" fill="#a9abb0" font-family="Geist Mono, monospace" font-size="11">&lt;rect&gt; badge</text>
+              <text x="244" y="90" fill="#a9abb0" font-family="Geist Mono, monospace" font-size="11">&lt;text&gt;ACME&lt;/text&gt;</text>
+              <text x="230" y="107" fill="#6b6e75" font-family="Geist Mono, monospace" font-size="9.5">editable, approximate</text>
+            </svg>
+          </div>
+          <p>Grading on intact hidden layers or retypable text punishes tracers just as unfairly, because hidden corners and font names do not exist in a bitmap.</p>
+        </div>
+      </div>
+
+      <p class="tvl-analogy"><strong>Scanner vs. illustrator.</strong> Asking whether OpenVector beats QuiverAI, or whether Unlimited-SVG replaces Vectorizer.com, is like asking whether a flatbed scanner beats an illustrator.</p>
+    </div>
+  </section>
+
   <section id="compare" aria-labelledby="compare-h">
     <div class="wrap">
-      <h2 id="compare-h">Side-by-side comparison</h2>
+      <h2 id="compare-h">Quick comparison</h2>
       <div class="tvl-scroll">
         <table class="tvl-table">
-          <caption class="sr-only">Comparison between deterministic tracing engines and LLM SVG models across nine practical criteria</caption>
+          <caption class="sr-only">Comparison between deterministic tracing engines and LLM SVG models</caption>
           <thead>
             <tr>
               <th scope="col">Dimension</th>
@@ -666,49 +841,44 @@
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Core job</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Measures visible pixel boundaries and fits curves to match the bitmap.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Interprets the image and writes new SVG markup from scratch, token by token.</td>
+              <th scope="row">How it works</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Fits Bezier curves to visible pixel edges.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Writes new SVG code token by token from visual tokens.</td>
             </tr>
             <tr>
-              <th scope="row">Same image run twice</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Produces the exact same file every time on any machine with the same settings.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Probabilistic. Output shifts across runs and sampling settings like temperature.</td>
+              <th scope="row">Run twice</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Identical output every time with the same settings.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Varies across runs and sampling settings.</td>
             </tr>
             <tr>
-              <th scope="row">Fidelity to source</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Fits curves to visible pixel borders within your palette and detail settings. Inspect small details and lock exact brand hex colors when needed.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Approximates shapes and colors from compressed visual tokens. Small text, fine spacing and tight symmetry can drift or drop.</td>
+              <th scope="row">Fidelity</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Tracks visible pixel borders within palette and detail settings; lock hex colors as needed.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Approximate redraw; exact proportions, hex colors and small text can drift.</td>
             </tr>
             <tr>
-              <th scope="row">Overlaps and layers</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Only sees visible regions. Cutout export layouts trim shapes to visible edges, while stacked exports overlap enclosed shapes.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Can infer hidden geometry underneath overlapping shapes and organize semantic groups.</td>
+              <th scope="row">Overlaps</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Visible regions only. Cutout exports trim covered edges; stacked exports overlap enclosed shapes.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Infers hidden geometry behind overlaps and groups layers semantically.</td>
             </tr>
             <tr>
-              <th scope="row">SVG elements</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Flat colored <code>&lt;path&gt;</code> regions with Bezier curves, stacked or cutout.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Mixes <code>&lt;rect&gt;</code>, <code>&lt;circle&gt;</code>, <code>&lt;path&gt;</code>, gradients and sometimes live <code>&lt;text&gt;</code>.</td>
+              <th scope="row">SVG markup</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Colored <code>&lt;path&gt;</code> curves, stacked or cutout.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Mixes <code>&lt;rect&gt;</code>, <code>&lt;circle&gt;</code>, <code>&lt;path&gt;</code>, gradients and live <code>&lt;text&gt;</code>.</td>
             </tr>
             <tr>
               <th scope="row">Rough sketches</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Copies every wobble, smudge and uneven stroke literally.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Can straighten lines, clean up rough drawings and reinterpret a sketch into polished art.</td>
+              <td data-label="Deterministic tracing engine" data-kind="det">Traces wobbles and smudges literally.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Straightens lines and redraws into clean shapes.</td>
             </tr>
             <tr>
-              <th scope="row">Output formats</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">SVG, PDF, EPS, AI, DXF and EMF, including non-overlapping cutouts for cutters and CNC.</td>
+              <th scope="row">Formats</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">SVG, PDF, EPS, AI, DXF and EMF.</td>
               <td data-label="LLM SVG model" data-kind="llm">SVG markup only.</td>
             </tr>
             <tr>
-              <th scope="row">Speed and hardware</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Milliseconds to a couple seconds on a normal CPU or inside a browser tab.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Seconds to tens of seconds on GPU servers or local VRAM, often generating 5,000 to 15,000+ tokens.</td>
-            </tr>
-            <tr>
-              <th scope="row">Privacy and cost</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Runs offline on your device. OpenVector is free with no upload, account or export cap.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Hosted APIs upload your image and bill per image or token. Open-weight models require a GPU to self-host.</td>
+              <th scope="row">Speed &amp; privacy</th>
+              <td data-label="Deterministic tracing engine" data-kind="det">Milliseconds to seconds on local CPU or browser; offline and free in OpenVector.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Seconds on GPU or paid cloud API (5,000 to 15,000+ tokens); cloud APIs upload files.</td>
             </tr>
             <tr>
               <th scope="row">Examples</th>
@@ -721,57 +891,70 @@
     </div>
   </section>
 
-  <section id="not-comparable" aria-labelledby="bench-why-h">
-    <div class="wrap">
-      <h2 id="bench-why-h">Why you cannot put them on the same benchmark</h2>
-      <p class="tvl-lead">Putting a tracing engine and an LLM SVG model into one leaderboard compares two incompatible goals. The yardstick itself picks the winner before a single image runs.</p>
-
-      <div class="tvl-pair">
-        <div class="tvl-box">
-          <h3 style="display:inline-flex;align-items:center;gap:8px"><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Pixel fidelity benchmarks punish LLM redraws</h3>
-          <p>Benchmarks like <a href="/benchmark/">vectorbench</a> render every SVG back to pixels in headless Chromium and measure per-pixel color error (ΔE00) and structural similarity (SSIM). If an LLM writes a clean, editable <code>&lt;circle&gt;</code> that lands four pixels off center or shifts a brand blue by five RGB steps, its pixel error shoots up even when a human thinks the illustration looks great.</p>
-        </div>
-        <div class="tvl-box">
-          <h3 style="display:inline-flex;align-items:center;gap:8px"><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>Semantic editability benchmarks punish tracers</h3>
-          <p>If you grade an SVG on whether a designer can drag a foreground badge away to reveal an intact card behind it, or click a heading to retype a word in a real font, a deterministic tracer will score near zero. Those hidden shapes and font names simply do not exist in the pixel grid, so no pixel-tracing math can recover them without guessing.</p>
-        </div>
-      </div>
-
-      <div class="tvl-callout">
-        <h3>Scanner vs. illustrator</h3>
-        <p>Asking whether OpenVector beats QuiverAI, or whether Unlimited-SVG replaces Vectorizer.com, is like asking whether a flatbed scanner beats an illustrator. When you need a faithful copy of an existing asset, you want the scanner. When you want a human-style redraw with guessed structure, you want the illustrator.</p>
-      </div>
-    </div>
-  </section>
-
   <section id="which-to-pick" aria-labelledby="pick-h">
     <div class="wrap">
       <h2 id="pick-h">Which one fits your job</h2>
       <div class="tvl-pair">
         <div class="tvl-box">
-          <h3 style="display:inline-flex;align-items:center;gap:8px"><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Use a deterministic tracing engine when fidelity matters</h3>
-          <ul class="tvl-list">
-            <li><strong>Existing logos and brand marks.</strong> Exact curves, proportions, letterforms and hex values must match the approved artwork without subtle drift.</li>
-            <li><strong>Cutting machines, laser cutters and CNC.</strong> Vinyl plotters (Cricut, Silhouette), laser beds and mills require exact dimensions and <a href="/image-to-dxf/">DXF</a> or <a href="/svg-for-cutting-machines/">cutout SVG export layouts</a> (with background and backing shapes handled before cutting).</li>
-            <li><strong>Print production.</strong> Screen printing, embroidery prep and signage depend on clean spot colors and <a href="/vector-formats/">PDF, EPS or AI exports</a>.</li>
-            <li><strong>Scripts, CI and batch folders.</strong> <a href="/command-line/">CLI and Node.js pipelines</a> need fast, repeatable, zero-cost runs that never vary between builds.</li>
-            <li><strong>Confidential files.</strong> Client assets or internal graphics that cannot be uploaded to a third-party cloud API.</li>
+          <div class="tvl-box__head">
+            <h3><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Pick a tracing engine</h3>
+          </div>
+          <ul class="tvl-pick-list">
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M7 10h6M10 7v6"/></svg>
+              <span><strong>Finished logos and icons.</strong> Proportions, lettering and brand hex colors must stay faithful.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 16 16 4M12 4h4v4M4 12v4h4"/></svg>
+              <span><strong>Cutters, lasers and CNC.</strong> Needs exact scale and <a href="/image-to-dxf/">DXF</a> or <a href="/svg-for-cutting-machines/">cutout SVG export layouts</a>.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 8h6M7 12h4"/></svg>
+              <span><strong>Print production.</strong> Spot colors and <a href="/vector-formats/">PDF, EPS or AI exports</a>.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6l4 4-4 4M10 14h6"/></svg>
+              <span><strong>Scripts, CI and batch folders.</strong> Repeatable, offline <a href="/command-line/">CLI and Node.js runs</a> at zero per-image cost.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+              <span><strong>Confidential artwork.</strong> Files stay in browser memory or on your own disk.</span>
+            </li>
           </ul>
         </div>
+
         <div class="tvl-box">
-          <h3 style="display:inline-flex;align-items:center;gap:8px"><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>Use an LLM SVG model when interpretation matters</h3>
-          <ul class="tvl-list">
-            <li><strong>Rough sketches and whiteboard photos.</strong> Turning a messy hand drawing into clean vector geometry requires redrawing, not copying pixel noise.</li>
-            <li><strong>Editable UI diagrams and charts.</strong> Reconstructing live <code>&lt;text&gt;</code>, boxes, arrows and semantic groups so someone can edit labels in Figma afterward.</li>
-            <li><strong>Overlapping scenes you plan to animate.</strong> Rebuilding hidden background geometry so foreground objects can move without leaving cutouts behind.</li>
-            <li><strong>Text-to-SVG creation.</strong> Designing new icons or illustrations from a written prompt when there is no raster original to trace.</li>
+          <div class="tvl-box__head">
+            <h3><i class="tvl-swatch tvl-swatch--llm" aria-hidden="true"></i>Pick an LLM SVG model</h3>
+          </div>
+          <ul class="tvl-pick-list">
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 15c3-5 5-8 12-10-1 6-4 9-9 10l-3 0Z"/></svg>
+              <span><strong>Rough sketches and whiteboard photos.</strong> Redraws crooked hand strokes into clean geometry.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="11" y="11" width="6" height="5" rx="1"/><path d="M9 6.5h4v4.5"/></svg>
+              <span><strong>Editable diagrams and UI mocks.</strong> Rebuilds live <code>&lt;text&gt;</code>, boxes and semantic groups for Figma.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="9" height="9" rx="2"/><circle cx="13" cy="13" r="4.5"/></svg>
+              <span><strong>Layered scenes to animate.</strong> Infers hidden shapes behind foreground elements.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3v14M3 10h14M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>
+              <span><strong>Text-to-SVG creation.</strong> Generates new icons or illustrations with no source image.</span>
+            </li>
           </ul>
         </div>
       </div>
 
-      <div class="tvl-callout">
-        <h3>What about photographs?</h3>
-        <p>Neither category turns a detailed photograph into a compact, faithful vector. Deterministic tracers break smooth lighting into posterized color bands and thousands of tiny paths, while LLM models heavily simplify or reimagine the scene. For real photos, keep a raster format like WebP, AVIF or JPEG unless a stylized flat poster look is what you want.</p>
+      <div class="tvl-photo">
+        <svg viewBox="0 0 48 36" aria-hidden="true">
+          <rect x="1" y="1" width="46" height="34" rx="5" fill="#131418" stroke="#32343c"/>
+          <circle cx="14" cy="12" r="4" fill="#f2b134" opacity=".85"/>
+          <path d="M4 30 L17 18 L27 25 L35 16 L44 30 Z" fill="#2f6fec" opacity=".6"/>
+        </svg>
+        <p><strong>What about photographs?</strong> Neither tool turns a detailed photo into a small, faithful vector. Tracers posterize gradients into thousands of paths and LLMs simplify the scene, so keep photos in WebP, AVIF or JPEG.</p>
       </div>
     </div>
   </section>
@@ -781,28 +964,28 @@
       <h2 id="faq-h">Questions</h2>
       <div class="tvl-faq">
         <div class="tvl-faq__item">
-          <h3>Are LLM SVG models replacing deterministic image tracers?</h3>
-          <p>No, because they solve different problems. Deterministic tracers copy exact pixel geometry into mathematical curves for logos, print, laser cutting and automated pipelines. LLM models reinterpret an image as fresh SVG code with guessed hidden layers and primitives, which helps on rough sketches and editable diagrams but introduces geometric drift.</p>
+          <h3>Are LLM SVG models replacing deterministic tracers?</h3>
+          <p>No, because they solve different jobs. Deterministic tracers copy visible pixel geometry for logos, print, cutting and scripts, while LLM models redraw images with inferred layers and primitives.</p>
         </div>
         <div class="tvl-faq__item">
           <h3>Why are QuiverAI and Unlimited-SVG not in OpenVector's benchmarks?</h3>
-          <p><a href="/benchmark/">Vectorbench</a> scores pixel fidelity by rendering each SVG back to pixels and measuring color error (ΔE00) and structural match (SSIM). An LLM model that redraws a cleaner shape shifted by a few pixels scores poorly on pixel error even when the file looks good to a human, so putting both categories in one ranking would mislead readers.</p>
+          <p><a href="/benchmark/">Vectorbench</a> grades per-pixel color error and shape match against the source image. An LLM redraw that shifts a shape by a few pixels scores poorly on pixel error even when it looks clean, so one table would mislead readers.</p>
         </div>
         <div class="tvl-faq__item">
-          <h3>Can an LLM vectorizer safely convert a logo for print or a laser cutter?</h3>
-          <p>Usually not without manual inspection and repair. Probabilistic generation can shift exact brand hex colors, alter subtle proportions or kerning in wordmarks and produce overlapping shapes instead of clean cutout geometry. Laser cutters and CNC tools also often require DXF or exact physical scaling, which deterministic engines export directly.</p>
+          <h3>Can an LLM safely convert a logo for print or laser cutting?</h3>
+          <p>Not without manual cleanup. Probabilistic redraws can shift brand colors, proportions and lettering, and they do not export DXF or cutout layouts for cutters.</p>
         </div>
         <div class="tvl-faq__item">
-          <h3>Can a deterministic tracer recreate hidden layers or editable text?</h3>
-          <p>No. A tracer only works from visible pixels. It does not infer hidden corners behind overlapping shapes: a cutout export trims each color region to its visible area, while a stacked export only fills enclosed holes rather than reconstructing a covered object. Rasterized letters also become vector paths rather than live font text.</p>
+          <h3>Can a deterministic tracer recreate hidden layers or live text?</h3>
+          <p>No. A tracer only works from visible pixels, so cutout exports trim covered areas to visible edges, stacked exports only fill enclosed holes, and rasterized letters become vector paths.</p>
         </div>
         <div class="tvl-faq__item">
-          <h3>Does OpenVector use AI or upload images to a server?</h3>
-          <p>No. OpenVector is a deterministic Rust tracing engine. In the web editor it runs locally in your browser tab as WebAssembly, and the desktop app and CLI run natively offline. Images never leave your device.</p>
+          <h3>Does OpenVector use AI or upload images?</h3>
+          <p>No. OpenVector is a deterministic Rust tracing engine that runs locally in your browser via WebAssembly or offline in the desktop app and CLI.</p>
         </div>
         <div class="tvl-faq__item">
-          <h3>Can you use both approaches in the same workflow?</h3>
-          <p>Yes. Many teams use an LLM SVG model early on to explore concepts or clean up rough sketches, then switch to a deterministic tracer like OpenVector once a logo, icon or cut file is finalized and needs exact curves, exact colors or DXF export.</p>
+          <h3>Can you use both in the same workflow?</h3>
+          <p>Yes. Use an LLM model early to clean up rough sketches or mock up ideas, then use a deterministic tracer once artwork is finalized and needs repeatable curves, locked brand colors or DXF export.</p>
         </div>
       </div>
     </div>
@@ -841,8 +1024,8 @@
 <script type="module" src="/assets/system.js"></script>
 <script type="module" src="/assets/motion/motion.js"></script>
 <script>
-// Interactive schematic controls for the two visual tests above.
-// Both panels render in a meaningful default state without JavaScript.
+// Interactive schematic controls for the three visual tests above.
+// Every panel renders in a complete default state without JavaScript.
 (() => {
   const slider = document.getElementById('sep-slider');
   const sepButtons = [...document.querySelectorAll('[data-sep]')];
@@ -871,8 +1054,6 @@
   sepButtons.forEach((btn) => btn.addEventListener('click', () => applySplit(btn.dataset.sep)));
   slider.addEventListener('input', () => applySplit(slider.value));
 
-  // Run-it-twice schematic: cycles through distinct plausible redraws for the LLM side
-  // while the deterministic side keeps exact geometry and colors.
   const variants = [
     {
       colors: ['#255764', '#efb63d', '#df6442'],
@@ -921,6 +1102,16 @@
     const next = overlayBtn.getAttribute('aria-pressed') !== 'true';
     overlayBtn.setAttribute('aria-pressed', String(next));
     rerunStage.classList.toggle('is-overlay', next);
+  });
+
+  const sketchStage = document.getElementById('sketch-stage');
+  const sketchButtons = [...document.querySelectorAll('[data-sketch]')];
+  sketchButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const showSrc = btn.dataset.sketch === 'src';
+      sketchStage.classList.toggle('is-source', showSrc);
+      sketchButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    });
   });
 })();
 </script>
