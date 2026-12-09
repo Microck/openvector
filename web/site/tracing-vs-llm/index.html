@@ -92,7 +92,7 @@
           "name": "Can a deterministic tracer recreate hidden layers or editable text?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. A tracer only works from visible pixels. When one shape covers another, the tracer cuts the back shape around the visible edge rather than guessing what sits behind it, and rasterized letters become vector paths rather than live font text."
+            "text": "No. A tracer only works from visible pixels. It does not infer hidden corners behind overlapping shapes: a cutout export trims each color region to its visible area, while a stacked export only fills enclosed holes rather than reconstructing a covered object. Rasterized letters also become vector paths rather than live font text."
           }
         },
         {
@@ -439,7 +439,7 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>A tracer never invents pixels that are covered up. Where the amber circle sat on top, the blue region stops cleanly along the shared curve. That exact cutout is what vinyl plotters and laser cutters need so the blade does not cut twice.</p>
+              <p>A tracer never invents pixels that are covered up. Where the amber circle sat on top, the blue region stops cleanly along the shared curve. Exporting with a cutout layout writes those non-overlapping pieces for vinyl plotters and laser cutters, while the default stacked layout overlaps enclosed shapes; see <a href="/svg-for-cutting-machines/">SVG for cutting machines</a> for cutout and backing-shape settings.</p>
               <pre class="tvl-snippet"><code>&lt;path fill="<em>#2f6fec</em>" d="M 72 36 H 150 ... C 138 74 117 106 117 146 Z"/&gt;
 &lt;path fill="<em>#f2b134</em>" d="M 168 74 C 198 74 222 98 222 128 ... Z"/&gt;</code></pre>
             </div>
@@ -509,7 +509,7 @@
               </svg>
             </div>
             <div class="tvl-card__body">
-              <p>Run it once on your laptop, then run it again six months later in a Linux CI container. Every path coordinate and brand hex value stays locked to the source pixels.</p>
+              <p>Run it once on your laptop, then run it again six months later in a Linux CI container with the same settings. Every path coordinate and palette swatch stays repeatable, and you can inspect or lock exact brand hex colors in the palette before exporting.</p>
               <div class="tvl-status">
                 <span class="tvl-swatches" aria-label="Exact palette colors"><i style="background:#1f4e5a"></i><i style="background:#f2b134"></i><i style="background:#e2603b"></i><code>#1F4E5A #F2B134 #E2603B</code></span>
                 <span id="det-hash">sha256: 4a91…e20c</span>
@@ -607,7 +607,7 @@
             </svg>
           </div>
           <p>A deterministic engine reads every pixel in the bitmap as coordinates and color values. It chooses a palette, assigns each pixel to a color region, walks the pixel staircases along every border, smooths them while preserving sharp corners, and fits cubic Bezier curves within a bounded error limit. <a href="/how-tracing-works/">How image tracing works</a> walks through all five stages in OpenVector on a real 120 pixel logo.</p>
-          <p>Nothing in this pipeline knows what a "sun," a "letter A," or a "button" is. That blindness is both its strength and its limit. It cannot hallucinate or drop a trademark glyph, and it runs offline in milliseconds, yet it also cannot guess what sits behind an overlapping object.</p>
+          <p>Nothing in this pipeline knows what a "sun," a "letter A," or a "button" is. That blindness is both its strength and its limit. It cannot hallucinate new shapes or invent different letters, and it runs offline in milliseconds, yet palette reduction or a high minimum-region threshold can still merge tiny details unless you check the preview and tune settings. It also cannot guess what sits behind an overlapping object.</p>
         </div>
 
         <div class="tvl-pipe">
@@ -677,12 +677,12 @@
             </tr>
             <tr>
               <th scope="row">Fidelity to source</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Preserves exact proportions, brand hex colors and every visible detail.</td>
-              <td data-label="LLM SVG model" data-kind="llm">Approximates shapes and colors. Small text, fine spacing and tight symmetry can drift or drop.</td>
+              <td data-label="Deterministic tracing engine" data-kind="det">Fits curves to visible pixel borders within your palette and detail settings. Inspect small details and lock exact brand hex colors when needed.</td>
+              <td data-label="LLM SVG model" data-kind="llm">Approximates shapes and colors from compressed visual tokens. Small text, fine spacing and tight symmetry can drift or drop.</td>
             </tr>
             <tr>
               <th scope="row">Overlaps and layers</th>
-              <td data-label="Deterministic tracing engine" data-kind="det">Only sees visible regions. Covered areas are cut around the foreground shape.</td>
+              <td data-label="Deterministic tracing engine" data-kind="det">Only sees visible regions. Cutout export layouts trim shapes to visible edges, while stacked exports overlap enclosed shapes.</td>
               <td data-label="LLM SVG model" data-kind="llm">Can infer hidden geometry underneath overlapping shapes and organize semantic groups.</td>
             </tr>
             <tr>
@@ -752,7 +752,7 @@
           <h3 style="display:inline-flex;align-items:center;gap:8px"><i class="tvl-swatch tvl-swatch--det" aria-hidden="true"></i>Use a deterministic tracing engine when fidelity matters</h3>
           <ul class="tvl-list">
             <li><strong>Existing logos and brand marks.</strong> Exact curves, proportions, letterforms and hex values must match the approved artwork without subtle drift.</li>
-            <li><strong>Cutting machines, laser cutters and CNC.</strong> Vinyl plotters (Cricut, Silhouette), laser beds and mills require exact dimensions, <a href="/image-to-dxf/">DXF</a> or <a href="/svg-for-cutting-machines/">non-overlapping cutout SVGs</a>.</li>
+            <li><strong>Cutting machines, laser cutters and CNC.</strong> Vinyl plotters (Cricut, Silhouette), laser beds and mills require exact dimensions and <a href="/image-to-dxf/">DXF</a> or <a href="/svg-for-cutting-machines/">cutout SVG export layouts</a> (with background and backing shapes handled before cutting).</li>
             <li><strong>Print production.</strong> Screen printing, embroidery prep and signage depend on clean spot colors and <a href="/vector-formats/">PDF, EPS or AI exports</a>.</li>
             <li><strong>Scripts, CI and batch folders.</strong> <a href="/command-line/">CLI and Node.js pipelines</a> need fast, repeatable, zero-cost runs that never vary between builds.</li>
             <li><strong>Confidential files.</strong> Client assets or internal graphics that cannot be uploaded to a third-party cloud API.</li>
@@ -794,7 +794,7 @@
         </div>
         <div class="tvl-faq__item">
           <h3>Can a deterministic tracer recreate hidden layers or editable text?</h3>
-          <p>No. A tracer only works from visible pixels. When one shape covers another, the tracer cuts the back shape around the visible edge rather than guessing what sits behind it, and rasterized letters become vector paths rather than live font text.</p>
+          <p>No. A tracer only works from visible pixels. It does not infer hidden corners behind overlapping shapes: a cutout export trims each color region to its visible area, while a stacked export only fills enclosed holes rather than reconstructing a covered object. Rasterized letters also become vector paths rather than live font text.</p>
         </div>
         <div class="tvl-faq__item">
           <h3>Does OpenVector use AI or upload images to a server?</h3>
