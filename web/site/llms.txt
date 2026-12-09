@@ -18,6 +18,7 @@ Key facts:
 - [Convert JPG to SVG](https://openvector.app/jpg-to-svg/): steps, JPEG compression noise, background removal, batch and CLI use
 - [Convert an image to vector](https://openvector.app/image-to-vector/): what vectorizing does, which images work, settings and formats
 - [How image tracing works](https://openvector.app/how-tracing-works/): classification, palette, segmentation, smoothing and curve fitting on a real logo
+- [Tracing engines vs. LLM SVG models](https://openvector.app/tracing-vs-llm/): why deterministic tracers like OpenVector and Vectorizer.com do a different job from LLM SVG generators like QuiverAI and Unlimited-SVG, with visual demos and when to use each
 - [Vectorize a logo](https://openvector.app/logo-to-vector/): preparing a logo, exact brand colors, manual cleanup, print exports
 - [Image to DXF](https://openvector.app/image-to-dxf/): DXF curve modes, layers per color, scaling for laser cutters and CNC
 - [SVG for cutting machines](https://openvector.app/svg-for-cutting-machines/): cutout layouts, background removal and sizing for Cricut, Silhouette and similar
