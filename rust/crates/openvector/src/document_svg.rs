@@ -180,7 +180,7 @@ impl LevelPath {
 
 impl Writer<'_> {
     fn include_bounds(&mut self, id: usize, bounds: lyon_geom::Box2D<f64>) {
-        self.paint_bounds.entry(id).and_modify(|b| *b = b.union(&bounds)).or_insert(bounds);
+        self.paint_bounds.entry(id).and_modify(|b| *b = crate::curve_topology::hull(*b, bounds)).or_insert(bounds);
     }
     fn finish_level(&mut self) -> Result<(), VectorOutputError> {
         if let Some(level) = &mut self.level {
