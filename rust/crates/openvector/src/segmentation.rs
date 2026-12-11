@@ -299,14 +299,39 @@ pub(crate) fn segment_local(
     let mut partition_progress = |i,total| {
         publish(&mut sink,3,1,counter(i,total),ProgressUpdate::default())
     };
-    let proposed = crate::region_tree::partition(partition_raster, &mut partition_progress)?;
+    // With a JPEG proposal the original raster is usually partitioned too. Both
+    // partitions are serial and independent, so native builds run the original
+    // one on a scoped thread alongside the proposal and drop it when every
+    // proposed region is accepted. That run reports no progress and stops as soon
+    // as the proposal's run fails (cancel). Wasm has no threads and stays lazy.
+    #[cfg(not(target_arch = "wasm32"))]
+    let (proposed, mut speculative) = match jpeg_partition {
+        Some(_) => {
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let original = scope.spawn(|| crate::region_tree::partition(raster, &mut |_, _| {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) { Err(String::new()) } else { Ok(()) }
+                }));
+                let proposed = crate::region_tree::partition(partition_raster, &mut partition_progress);
+                if proposed.is_err() { stop.store(true, std::sync::atomic::Ordering::Relaxed); }
+                let original = original.join().map_err(|_| "Segmentation worker panicked.".to_string());
+                Ok::<_, String>((proposed?, Some(original?)))
+            })?
+        }
+        None => (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let (proposed, mut speculative) = (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None::<Result<Vec<i32>, String>>);
     let mut labels = if let Some(proposal) = jpeg_partition {
         let accepted = quantized_plateau_regions(raster, &proposed, proposal.block_span);
         let has_accepted_pixels = proposed.iter().any(|&id| accepted[id as usize]);
         if accepted.iter().all(|&value| value) {
             proposed
         } else {
-            let original = crate::region_tree::partition(raster, &mut partition_progress)?;
+            let original = match speculative.take() {
+                Some(original) => original?,
+                None => crate::region_tree::partition(raster, &mut partition_progress)?,
+            };
             if !has_accepted_pixels {
                 original
             } else {
