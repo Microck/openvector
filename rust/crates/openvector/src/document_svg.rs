@@ -180,7 +180,7 @@ impl LevelPath {
 
 impl Writer<'_> {
     fn include_bounds(&mut self, id: usize, bounds: lyon_geom::Box2D<f64>) {
-        self.paint_bounds.entry(id).and_modify(|b| *b = b.union(&bounds)).or_insert(bounds);
+        self.paint_bounds.entry(id).and_modify(|b| *b = crate::curve_topology::hull(*b, bounds)).or_insert(bounds);
     }
     fn finish_level(&mut self) -> Result<(), VectorOutputError> {
         if let Some(level) = &mut self.level {
@@ -479,16 +479,9 @@ impl VectorWriter for Writer<'_> {
         let origin = self.position;
         let delta = |i: usize| [nums[i] - origin[0], nums[i+1] - origin[1]];
         let [a,b,end] = [delta(0),delta(2),delta(4)];
-        let axis = usize::from(end[0] == 0);
-        let same_line = |q: [i64;2]| i128::from(q[0])*i128::from(end[1]) == i128::from(q[1])*i128::from(end[0]);
-        let ordered = if end[axis] >= 0 {
-            0 <= a[axis] && a[axis] <= b[axis] && b[axis] <= end[axis]
-        } else {
-            end[axis] <= b[axis] && b[axis] <= a[axis] && a[axis] <= 0
-        };
-        // Test the emitted integer coordinates, so a lower degree traces
-        // exactly the same locus after output quantization.
-        if end != [0,0] && ordered && same_line(a) && same_line(b) {
+        // Test the emitted integer coordinates, so the decision matches the
+        // geometry readers actually receive.
+        if traces_line(a, b, end) {
             self.command(b'L', &nums[4..]);
         } else if (0..2).all(|k| 3*(a[k]-b[k]) == -end[k] && a[k]%2 == 0) {
             self.command(b'Q', &[origin[0]+3*(a[0]/2),origin[1]+3*(a[1]/2),nums[4],nums[5]]);
@@ -497,6 +490,32 @@ impl VectorWriter for Writer<'_> {
         }
         self.checkpoint()
     }
+}
+
+/// Whether a cubic from the origin with handles `a`, `b` and end point `end`
+/// (hundredths of an output unit) can be written as a line. Its handles must
+/// lie within one output unit of the chord, with projections ordered along it.
+/// Then the curve stays within one unit of the chord: its projection is a
+/// Bernstein polynomial with monotone coefficients, and its lateral offset is
+/// a convex combination of the handles'. One unit is the output quantization
+/// step, so the line is the same shape at output precision. Writing it as a
+/// line matters beyond bytes: Chromium anti-aliases simple paths
+/// analytically, but paths with many near-straight curve points with coarser
+/// supersampling, which misplaces flat-art edges by up to ~0.2 px.
+fn traces_line(a: [i64; 2], b: [i64; 2], end: [i64; 2]) -> bool {
+    const UNIT: i128 = 100;
+    let along = |q: [i64; 2]| i128::from(q[0]) * i128::from(end[0]) + i128::from(q[1]) * i128::from(end[1]);
+    let across = |q: [i64; 2]| i128::from(q[0]) * i128::from(end[1]) - i128::from(q[1]) * i128::from(end[0]);
+    let length = along(end);
+    // |across| / |end| <= UNIT, squared to stay in integers. A square too large
+    // for i128 is far from any representable bound, so it is not near; a bound
+    // too large for i128 exceeds every representable square.
+    let near = |q: [i64; 2]| match (across(q).checked_pow(2), length.checked_mul(UNIT * UNIT)) {
+        (Some(square), Some(bound)) => square <= bound,
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
+    end != [0, 0] && 0 <= along(a) && along(a) <= along(b) && along(b) <= length && near(a) && near(b)
 }
 
 // A full-page backing is valid only when every fitted region is opaque and
@@ -678,5 +697,21 @@ mod tests {
         };
         let output = collect_text(|writer| path.write(writer, [800, 800])).unwrap();
         assert_eq!(output, format!("{header}{main}{touching}\"/>{header}{distant}\"/>"));
+    }
+
+    #[test]
+    fn near_straight_cubics_become_lines() {
+        // A 10-unit chord along x; coordinates are hundredths of a unit.
+        let end = [1000, 0];
+        assert!(traces_line([333, 0], [667, 0], end));
+        assert!(traces_line([300, 100], [700, -100], end), "one unit off the chord");
+        assert!(!traces_line([300, 101], [700, 0], end), "just over one unit off");
+        assert!(!traces_line([700, 0], [300, 0], end), "handles out of order");
+        assert!(!traces_line([300, 0], [1100, 0], end), "handle past the end");
+        assert!(!traces_line([0, 0], [0, 0], [0, 0]));
+        // A strongly bowed curve at huge coordinates: the cross product's
+        // square overflows i128 and must keep the curve, not wrap or panic.
+        let end = [1 << 62, 0];
+        assert!(!traces_line([1 << 60, 1 << 62], [3 << 60, 1 << 62], end));
     }
 }

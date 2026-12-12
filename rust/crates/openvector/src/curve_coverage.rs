@@ -553,6 +553,9 @@ fn knot_sites(g: &FittedGeometry, ends: &[[usize; 2]]) -> (Vec<usize>, Vec<usize
 }
 
 const MIN_COORDINATE_MOVE: f64 = 0.005;
+pub(crate) const MAX_COORDINATE_MOVE: f64 = 0.5;
+/// Outer linearize-and-solve passes of the coverage fit.
+pub(crate) const FIT_PASSES: usize = 8;
 
 fn fit_coordinates(
     g: &mut FittedGeometry,
@@ -605,7 +608,7 @@ fn fit_coordinates(
             .map(|(a, b)| a[0] * b[0] + a[1] * b[1])
             .sum::<f64>()
     };
-    for _ in 0..8 {
+    for _ in 0..FIT_PASSES {
         let mut rhs: Vec<_> = old.iter().map(|d| [-prior * d[0], -prior * d[1]]).collect();
         let mut diagonal = vec![[prior; 2]; count];
         let contrast_norms: Vec<f64> = model
@@ -649,7 +652,10 @@ fn fit_coordinates(
         let mut r = rhs;
         let mut p = precondition(&r);
         let mut rz = dot(&r, &p);
-        let threshold = rz / (255. * 255.);
+        // The line search below moves each coordinate at most half a pixel, so
+        // only the direction of large displacements matters. A rough solve finds
+        // that direction; refining it further changes the accepted step little.
+        let threshold = rz * 1e-2;
         let mut delta = vec![[0.; 2]; count];
         // One source BGRA sample is shared by both composited mattes.
         // For predictions separated by Jp, quantization changes their
@@ -728,14 +734,19 @@ fn fit_coordinates(
         if peak < MIN_COORDINATE_MOVE {
             break;
         }
-        let mut step = 1. / (2. * peak).max(1.);
+        // The coverage model is linear only within about half a pixel. Clamp
+        // each coordinate's move to that range on its own, so a few weakly
+        // constrained points with large solutions do not shrink every other
+        // point's step.
+        let mut step = 1.;
         let mut accepted = false;
         let previous_objective = objective;
-        while step * peak >= MIN_COORDINATE_MOVE {
+        while (step * peak).min(MAX_COORDINATE_MOVE) >= MIN_COORDINATE_MOVE {
+            let reach = |d: f64| (step * d).clamp(-MAX_COORDINATE_MOVE, MAX_COORDINATE_MOVE);
             let proposed: Vec<_> = old
                 .iter()
                 .zip(&delta)
-                .map(|(v, d)| [v[0] + step * d[0], v[1] + step * d[1]])
+                .map(|(v, d)| [v[0] + reach(d[0]), v[1] + reach(d[1])])
                 .collect();
             assign(g, &proposed);
             let new_model = linearize(g, src, field, &sites, handles, cancel)?;
