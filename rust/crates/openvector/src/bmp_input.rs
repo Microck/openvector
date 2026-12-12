@@ -215,5 +215,5 @@ pub fn decode_bmp(encoded: &[u8]) -> Result<DecodedImage, InputError> {
             }
         }
     }
-    Ok(DecodedImage { width, height, bgra, has_alpha, format: "bmp", jpeg_block_span: None })
+    Ok(DecodedImage { width, height, bgra, has_alpha, format: "bmp", jpeg_block_span: None, jpeg_quantization: None })
 }

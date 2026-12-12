@@ -87,7 +87,7 @@ pub fn decode_gif(encoded: &[u8]) -> Result<DecodedImage, InputError> {
             }
             if flags & 64 != 0 { y += [8, 8, 4, 2][pass]; if y >= height && pass < 3 { pass += 1; y = [0, 4, 2, 1][pass]; } } else { y += 1; }
         }
-        return Ok(DecodedImage { width, height, bgra, has_alpha: transparency >= 0, format: "gif", jpeg_block_span: None });
+        return Ok(DecodedImage { width, height, bgra, has_alpha: transparency >= 0, format: "gif", jpeg_block_span: None, jpeg_quantization: None });
     }
     fail("GIF contains no image frame.")
 }
