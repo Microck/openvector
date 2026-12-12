@@ -78,6 +78,36 @@ mod tests {
     }
 
     #[test]
+    fn repair_index_matches_both_coordinate_systems_after_a_move() {
+        let line = |x: f64, y: f64| {
+            Edge::new(cubic(&[x, y, x, y, x, y + 1., x, y + 1.]), None).unwrap()
+        };
+        let mut edges = [
+            line(10., 3.),
+            line(-5., 4.),
+            line(0., 0.),
+            line(1000., 1000.),
+            line(10.004, 4.004),
+        ];
+        let order = edge_sweep_order(&edges);
+        let mut index = RepairIndex::new(&edges, &order);
+        assert!(!index.any(&line(20., 6.), |_| true));
+        let rank = order.iter().position(|&i| i == 0).unwrap();
+        for x in [10., -5., 1000.] {
+            edges[0] = line(x, 3.);
+            index.replace(rank, &edges[0]);
+            for query in edges.into_iter().chain([line(x, 4.), line(x, 2.)]) {
+                for (i, edge) in edges.iter().enumerate() {
+                    let overlaps = overlap(query.bounds, edge.bounds)
+                        || overlap(query.native.fast_bounding_box(), edge.native.fast_bounding_box());
+                    let found = index.any(&query, |j| j == i && overlaps);
+                    assert_eq!(found, overlaps);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn area_is_invariant_before_export_rounding() {
         let a = cubic(&[
             21795., 23647., 21607., 23609., 21927., 24289., 22183., 23619.,
@@ -442,10 +472,61 @@ fn overlap(a: Box2D<f64>, b: Box2D<f64>) -> bool {
     a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y
 }
 
+/// A box tree over the sweep order. Repairs can move an edge past its
+/// neighbors, so update its ancestors and keep the original leaf order.
+struct RepairIndex<'a> {
+    order: &'a [usize],
+    boxes: Vec<Box2D<f64>>,
+}
+
+impl<'a> RepairIndex<'a> {
+    fn bounds(edge: &Edge) -> Box2D<f64> {
+        // Both boxes must use pixels. Include zero-area boxes for straight
+        // spans and keep the exact grid and native tests at the leaves.
+        let grid = Box2D::new(edge.bounds.min / 100., edge.bounds.max / 100.);
+        super::hull(grid, edge.native.fast_bounding_box())
+    }
+
+    fn new(edges: &[Edge], order: &'a [usize]) -> Self {
+        // Leaves start at n. Internal nodes 1..n have children 2i and 2i+1.
+        let mut boxes = Vec::with_capacity(2 * order.len());
+        boxes.resize(order.len(), Box2D::zero());
+        boxes.extend(order.iter().map(|&i| Self::bounds(&edges[i])));
+        for i in (1..order.len()).rev() {
+            boxes[i] = super::hull(boxes[2 * i], boxes[2 * i + 1]);
+        }
+        Self { order, boxes }
+    }
+
+    fn replace(&mut self, rank: usize, edge: &Edge) {
+        let mut i = self.order.len() + rank;
+        self.boxes[i] = Self::bounds(edge);
+        while i > 1 {
+            i /= 2;
+            self.boxes[i] = super::hull(self.boxes[2 * i], self.boxes[2 * i + 1]);
+        }
+    }
+
+    fn any(&self, edge: &Edge, test: impl Fn(usize) -> bool) -> bool {
+        self.visit(1, Self::bounds(edge), &test)
+    }
+
+    fn visit(&self, i: usize, bounds: Box2D<f64>, test: &impl Fn(usize) -> bool) -> bool {
+        if !overlap(bounds, self.boxes[i]) {
+            return false;
+        }
+        if i >= self.order.len() {
+            return test(self.order[i - self.order.len()]);
+        }
+        self.visit(2 * i, bounds, test) || self.visit(2 * i + 1, bounds, test)
+    }
+}
+
 fn search(
     i: usize,
     j: usize,
     edges: &[Edge],
+    index: &RepairIndex<'_>,
     target: Curve,
     radius: f64,
     limit: f64,
@@ -484,7 +565,8 @@ fn search(
         return None;
     }
     let native_bounds = new.native.fast_bounding_box();
-    if edges.iter().enumerate().any(|(n, e)| {
+    if index.any(&new, |n| {
+        let e = &edges[n];
         n != i
             && n != j
             && ((overlap(new.bounds, e.bounds)
@@ -499,7 +581,13 @@ fn search(
     Some((new, cost))
 }
 
-fn axis_candidate(i: usize, j: usize, edges: &[Edge], mut limit: f64) -> Option<(Edge, f64)> {
+fn axis_candidate(
+    i: usize,
+    j: usize,
+    edges: &[Edge],
+    index: &RepairIndex<'_>,
+    mut limit: f64,
+) -> Option<(Edge, f64)> {
     let old = edges[i];
     old.slot?;
     let radius = (old.bounds.max - old.bounds.min).length();
@@ -513,7 +601,7 @@ fn axis_candidate(i: usize, j: usize, edges: &[Edge], mut limit: f64) -> Option<
                 2 => q.ctrl2.x += sign,
                 _ => q.ctrl2.y += sign,
             }
-            if let Some(proposal) = search(i, j, edges, q, radius, limit) {
+            if let Some(proposal) = search(i, j, edges, index, q, radius, limit) {
                 limit = proposal.1;
                 best = Some(proposal);
             }
@@ -634,21 +722,45 @@ fn collect_edges(g: &FittedGeometry) -> Option<(Vec<Edge>, Vec<[usize; 2]>)> {
     Some((edges, lines))
 }
 
+fn sweep_cmp(edges: &[Edge], a: usize, b: usize) -> std::cmp::Ordering {
+    edges[a]
+        .bounds
+        .min
+        .x
+        .total_cmp(&edges[b].bounds.min.x)
+        .then(a.cmp(&b))
+}
+
 fn edge_sweep_order(edges: &[Edge]) -> Vec<usize> {
     let mut order: Vec<_> = (0..edges.len()).collect();
-    sort_sweep_order(edges, &mut order);
+    order.sort_unstable_by(|&a, &b| sweep_cmp(edges, a, b));
     order
 }
 
-fn sort_sweep_order(edges: &[Edge], order: &mut [usize]) {
-    order.sort_unstable_by(|&a, &b| {
-        edges[a]
-            .bounds
-            .min
-            .x
-            .total_cmp(&edges[b].bounds.min.x)
-            .then(a.cmp(&b))
+fn update_sweep_order(edges: &[Edge], order: &mut Vec<usize>, changed: &[bool]) {
+    let mut moved = Vec::new();
+    order.retain(|&i| {
+        if changed[i] {
+            moved.push(i);
+        }
+        !changed[i]
     });
+    moved.sort_unstable_by(|&a, &b| sweep_cmp(edges, a, b));
+
+    // The retained prefix is still sorted. Merge from the back so unread
+    // entries stay in place, including the prefix before the first move.
+    let mut kept = order.len();
+    order.resize(edges.len(), 0);
+    while let Some(&j) = moved.last() {
+        let dest = kept + moved.len() - 1;
+        if kept > 0 && sweep_cmp(edges, order[kept - 1], j).is_gt() {
+            kept -= 1;
+            order[dest] = order[kept];
+        } else {
+            order[dest] = j;
+            moved.pop();
+        }
+    }
 }
 
 fn overlapping_pairs(
@@ -724,17 +836,17 @@ fn repair(g: &mut FittedGeometry, cancel: &AtomicBool) -> Option<HashSet<Span>> 
             pairs.push((i, j))
         }
     })?;
+    if pairs.is_empty() {
+        return Some(HashSet::new());
+    }
     let mut ranks = vec![0; edges.len()];
     for (rank, &i) in order.iter().enumerate() {
         ranks[i] = rank;
     }
     // Repair mutates edges, so restore the exact original pair sequence.
     pairs.sort_unstable_by_key(|&(i, j)| (ranks[i], ranks[j]));
-    let targets = if pairs.is_empty() {
-        HashMap::new()
-    } else {
-        source_targets(g, &edges, &pairs)
-    };
+    let targets = source_targets(g, &edges, &pairs);
+    let mut index = RepairIndex::new(&edges, &order);
     let mut failed = Vec::new();
     for (i, j) in pairs {
         if cancel.load(Ordering::Relaxed) {
@@ -752,11 +864,12 @@ fn repair(g: &mut FittedGeometry, cancel: &AtomicBool) -> Option<HashSet<Span>> 
         let directed = |i, j| {
             targets
                 .get(&i)
-                .and_then(|&q| search(i, j, &edges, q, 1., f64::INFINITY))
+                .and_then(|&q| search(i, j, &edges, &index, q, 1., f64::INFINITY))
         };
         let selected = choose(directed(i, j), directed(j, i)).or_else(|| {
-            let left = axis_candidate(i, j, &edges, f64::INFINITY);
-            let right = axis_candidate(j, i, &edges, left.map_or(f64::INFINITY, |v| v.1));
+            let left = axis_candidate(i, j, &edges, &index, f64::INFINITY);
+            let limit = left.map_or(f64::INFINITY, |v| v.1);
+            let right = axis_candidate(j, i, &edges, &index, limit);
             choose(left, right)
         });
         if let Some((id, e)) = selected {
@@ -767,6 +880,7 @@ fn repair(g: &mut FittedGeometry, cancel: &AtomicBool) -> Option<HashSet<Span>> 
                 e.native.ctrl2.x,
                 e.native.ctrl2.y,
             ]);
+            index.replace(ranks[id], &e);
             edges[id] = e
         } else {
             failed.push((i, j));
@@ -796,6 +910,8 @@ fn refit_disjoint(
 ) -> Option<bool> {
     let (before, _) = collect_edges(original)?;
     let (after, _) = collect_edges(trial)?;
+    let order = edge_sweep_order(&after);
+    let index = RepairIndex::new(&after, &order);
     let separated = |a: Curve, b: Curve, old_a: Curve, old_b: Curve, lines: bool| {
         if !overlap(a.fast_bounding_box(), b.fast_bounding_box()) {
             return true;
@@ -830,14 +946,14 @@ fn refit_disjoint(
         if a.slot.is_some() && (loops(&a.native, &old.native) || loops(&a.grid, &old.grid)) {
             return Some(false);
         }
-        for (j, (&b, &prev)) in after.iter().zip(&before).enumerate() {
+        if index.any(&a, |j| {
+            let (b, prev) = (after[j], before[j]);
             let lines = a.slot.is_none() && b.slot.is_none();
-            if i != j
+            i != j
                 && (!separated(a.native, b.native, old.native, prev.native, lines)
                     || !separated(a.grid, b.grid, old.grid, prev.grid, lines))
-            {
-                return Some(false);
-            }
+        }) {
+            return Some(false);
         }
     }
     Some(true)
@@ -1054,7 +1170,7 @@ fn project_coordinates(
                 edges[k] = line_edge(trial, [a, b])?;
             }
         }
-        sort_sweep_order(&edges, &mut order);
+        update_sweep_order(&edges, &mut order, &rejected);
         // Unchanged accepted spans can only acquire a new conflict with a changed span.
         pending = Some(rejected);
     }
