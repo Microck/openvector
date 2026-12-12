@@ -129,6 +129,10 @@ fn has_stroke(block: &[i32; 64], table: &[i32; 64]) -> bool {
     false
 }
 
+/// How far the coverage fit can move a label edge, in whole pixels.
+const REACH: usize = (crate::curve_coverage::MAX_COORDINATE_MOVE
+    * crate::curve_coverage::FIT_PASSES as f64) as usize;
+
 impl JpegQuantization {
     fn from_frame(frame: &crate::jpeg_coefficients::JpegCoefficients) -> Option<Self> {
         let y = frame.components.first()?;
@@ -181,12 +185,22 @@ impl JpegQuantization {
                 |(lo, hi), v| (lo.min(v), hi.max(v)));
             // Two rounded levels can differ by one DC bin.
             let step = f64::from(plane.step) / 8.;
-            for i in width + 1..pixels.len() {
-                let color = pixels[i];
-                if i % width != 0 && pixels[i - 1] == color && pixels[i - width] == color
-                    && pixels[i - width - 1] == color
-                    && !(low - step..=high + step).contains(&Self::level(color, channel)) {
-                    return false;
+            // The patch spans two samples of this component on each axis,
+            // so a single ringing sample of a subsampled plane cannot veto.
+            let (patch_w, patch_h) = (plane.width / 4, plane.height / 4);
+            let height = pixels.len() / width;
+            for y in patch_h - 1..height {
+                for x in patch_w - 1..width {
+                    let color = pixels[y * width + x];
+                    if (low - step..=high + step).contains(&Self::level(color, channel)) {
+                        continue;
+                    }
+                    let solid = (y + 1 - patch_h..=y).all(|py| {
+                        pixels[py * width + x + 1 - patch_w..=py * width + x].iter().all(|&p| p == color)
+                    });
+                    if solid {
+                        return false;
+                    }
                 }
             }
         }
@@ -221,12 +235,14 @@ impl JpegQuantization {
                         let i = y * width + x;
                         raw += Self::level(pixels[i], channel);
                         decoded_detail |= pixels[i] != pixels[first];
-                        // A box sample shifted by dx,dy under one pixel mixes
-                        // four cells, including the diagonal with weight |dx dy|.
-                        // Over all directions the extrema lie in this 3x3 window.
+                        // The coverage fit moves each coordinate at most
+                        // MAX_COORDINATE_MOVE per pass for FIT_PASSES passes, so
+                        // an edge can land up to REACH pixels from its label.
+                        // A box sample mixes the cells the moved edges cross;
+                        // its extrema lie in the window of that radius.
                         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-                        for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
-                            for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                        for ny in y.saturating_sub(REACH)..=(y + REACH).min(height - 1) {
+                            for nx in x.saturating_sub(REACH)..=(x + REACH).min(width - 1) {
                                 let v = color(ny * width + nx);
                                 lo = lo.min(v);
                                 hi = hi.max(v);
@@ -303,6 +319,27 @@ mod jpeg_evidence_tests {
         let palette = [[0, 0, 0, 255], [255; 4]];
         let blue = [[255, 0, 0, 255]; 64];
         assert!(!evidence.covers_levels(8, blue.as_flattened(), &palette));
+    }
+
+    #[test]
+    fn one_ringing_sample_of_subsampled_chroma_cannot_veto() {
+        // 4:2:0: each chroma sample covers 2x2 pixels, so its patch is 4x4.
+        let luma = BlockMeans { width: 8, height: 8, step: 40, dc: vec![0; 4] };
+        let chroma = BlockMeans { width: 16, height: 16, step: 40, dc: vec![0] };
+        let evidence = JpegQuantization {
+            planes: vec![luma, chroma.clone(), chroma],
+            detail: vec![false; 4],
+        };
+        // Grays whose luma range holds the blue below; only chroma is out.
+        let gray = [128, 128, 128, 255];
+        let palette = [[100, 100, 100, 255], [200, 200, 200, 255]];
+        let mut pixels = [gray; 256];
+        // One overshooting chroma sample: a solid 2x2 patch of blue.
+        for i in [34, 35, 50, 51] { pixels[i] = [255, 96, 96, 255]; }
+        assert!(evidence.covers_levels(16, pixels.as_flattened(), &palette));
+        // Two samples on each axis are real color the palette cannot reach.
+        for y in 2..6 { for x in 2..6 { pixels[y * 16 + x] = [255, 96, 96, 255]; } }
+        assert!(!evidence.covers_levels(16, pixels.as_flattened(), &palette));
     }
 
     #[test]
