@@ -553,7 +553,9 @@ fn knot_sites(g: &FittedGeometry, ends: &[[usize; 2]]) -> (Vec<usize>, Vec<usize
 }
 
 const MIN_COORDINATE_MOVE: f64 = 0.005;
-const MAX_COORDINATE_MOVE: f64 = 0.5;
+pub(crate) const MAX_COORDINATE_MOVE: f64 = 0.5;
+/// Outer linearize-and-solve passes of the coverage fit.
+pub(crate) const FIT_PASSES: usize = 8;
 
 fn fit_coordinates(
     g: &mut FittedGeometry,
@@ -606,7 +608,7 @@ fn fit_coordinates(
             .map(|(a, b)| a[0] * b[0] + a[1] * b[1])
             .sum::<f64>()
     };
-    for _ in 0..8 {
+    for _ in 0..FIT_PASSES {
         let mut rhs: Vec<_> = old.iter().map(|d| [-prior * d[0], -prior * d[1]]).collect();
         let mut diagonal = vec![[prior; 2]; count];
         let contrast_norms: Vec<f64> = model
