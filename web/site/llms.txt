@@ -8,7 +8,7 @@ Key facts:
 - Privacy: images stay in the browser tab's memory and are discarded when the tab closes.
 - Tools: automatic tracing, manual palettes, segmentation editing, background removal, batch conversion (desktop and CLI).
 - Browser requirements: current Chrome, Edge, Firefox or Safari with WebAssembly threads and WebGL2. First visit downloads about 5 MB.
-- Current version: 0.2.0. Author: Microck.
+- Current version: 0.2.1. Author: Microck.
 
 ## Product
 
@@ -25,7 +25,7 @@ Key facts:
 - [Vector file formats compared](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, stacked vs cutout layouts
 - [Command line and Node.js guide](https://openvector.app/command-line/): npm package, vectorize, batch, settings and the Node API
 - [About OpenVector](https://openvector.app/about/): who makes it, privacy, funding and contact
-- [Benchmark results](https://openvector.app/benchmark/): vectorbench scores (mean ΔE00 and SSIM) on four image boards against VTracer, ImageTracer.js and AutoTrace, with method and per-image public results
+- [Benchmark results](https://openvector.app/benchmark/): vectorbench scores (mean ΔE00 and SSIM) on 143 public images against Vectorizer.com, Vectorizely, Rustorizer, VTracer, ImageTracer.js and AutoTrace, with the method and per-image scores
 - [Desktop downloads](https://github.com/Microck/openvector/releases/latest): Windows, macOS and Linux packages
 
 ## Developers

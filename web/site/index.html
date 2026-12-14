@@ -46,7 +46,7 @@
       "description": "Open-source raster-to-vector converter that traces PNG, JPEG, GIF, BMP and TIFF images into editable SVG, PDF, EPS, AI, DXF and EMF files inside the browser.",
       "applicationCategory": "DesignApplication",
       "operatingSystem": "Any modern browser with WebAssembly threads; desktop apps for Windows, macOS and Linux",
-      "softwareVersion": "0.2.0",
+      "softwareVersion": "0.2.1",
       "isAccessibleForFree": true,
       "license": "https://opensource.org/license/agpl-3.0",
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
@@ -321,7 +321,7 @@
   <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text">
       <div class="hero__c">
-        <a class="pill" href="https://github.com/Microck/openvector/releases/latest"><span>Version 0.2.0</span><span class="muted">Release notes</span></a>
+        <a class="pill" href="https://github.com/Microck/openvector/releases/latest"><span>Version 0.2.1</span><span class="muted">Release notes</span></a>
         <h1 id="hero-h">Free image to SVG converter</h1>
         <p class="hero__lead">Drop in a PNG or JPEG and OpenVector traces it into editable SVG, PDF or DXF paths. It runs on your device, so nothing is uploaded.</p>
         <div class="btn-row"><a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="https://github.com/Microck/openvector/releases/latest">Download the desktop app</a></div>
@@ -470,38 +470,38 @@ Done processing images.</div>
     <div class="wrap">
       <div class="grid">
         <div class="span-5 stack-6">
-          <h2 id="bench-h">First on every vectorbench board</h2>
-          <p class="t-lead">OpenVector 0.2.0 ranks first in color accuracy (ΔE00) and structural similarity (SSIM) across all four vectorbench boards, covering 215 public and hidden images at default settings.</p>
+          <h2 id="bench-h">First on both public vectorbench sets</h2>
+          <p class="t-lead">OpenVector 0.2.1 had the lowest average color error and the highest structural similarity on both the standard and high-resolution images.</p>
           <ul class="stack-2">
-            <li>Tested against ImageTracer.js, VTracer and AutoTrace in pinned Chromium</li>
-            <li>Public and hidden boards score both standard and high-resolution artwork</li>
-            <li>The single Public large timeout is counted in the published averages</li>
+            <li>Compared with Vectorizer.com, Vectorizely, Rustorizer, ImageTracer.js, VTracer and two AutoTrace settings</li>
+            <li>Chromium rendered each SVG on white and black at the original image size.</li>
+            <li>OpenVector completed 143 of 143 public images. The averages include failed conversions.</li>
           </ul>
           <a class="link" href="/benchmark/">Read the full benchmark results</a>
         </div>
         <div class="span-6 start-7">
-          <div class="bench" role="region" aria-label="Vectorbench four-board results comparing OpenVector 0.2.0 with the next best engine">
+          <div class="bench" role="region" aria-label="Vectorbench public results comparing OpenVector 0.2.1 with the next best engine">
             <div class="bench__head">
-              <b>Vectorbench 4-board summary</b>
-              <span>v0.2.0 · 215 images</span>
+              <b>Vectorbench public results</b>
+              <span>v0.2.1 · 143 images</span>
             </div>
             <div class="bench__legend" aria-hidden="true">
-              <span class="is-ov"><i></i>OpenVector 0.2.0</span>
+              <span class="is-ov"><i></i>OpenVector 0.2.1</span>
               <span class="is-peer"><i></i>Next best engine</span>
             </div>
             <div class="bench__rows">
               <div class="bench__row">
-                <div class="bench__title"><span>Public</span><small>101 images · vs ImageTracer.js</small></div>
+                <div class="bench__title"><span>Public</span><small>101 images · vs Vectorizer.com</small></div>
                 <div class="bench__pair">
                   <div class="bench__metric">
                     <span class="bench__metric-label">ΔE00 (lower is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:20.83%"></i></span><b>0.8334</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:69.78%"></i></span><span>2.7912</span></div>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:19.92%"></i></span><b>0.7969</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:31.12%"></i></span><span>1.2448</span></div>
                   </div>
                   <div class="bench__metric">
                     <span class="bench__metric-label">SSIM (higher is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.21%"></i></span><b>0.9721</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:87.59%"></i></span><span>0.8759</span></div>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.36%"></i></span><b>0.9736</b></div>
+                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:95.33%"></i></span><span>0.9533</span></div>
                   </div>
                 </div>
               </div>
@@ -510,49 +510,19 @@ Done processing images.</div>
                 <div class="bench__pair">
                   <div class="bench__metric">
                     <span class="bench__metric-label">ΔE00 (lower is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:42.97%"></i></span><b>1.7188</b></div>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:17.66%"></i></span><b>0.7064</b></div>
                     <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:76.32%"></i></span><span>3.0528</span></div>
                   </div>
                   <div class="bench__metric">
                     <span class="bench__metric-label">SSIM (higher is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:95.36%"></i></span><b>0.9536</b></div>
+                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.10%"></i></span><b>0.9710</b></div>
                     <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:90.74%"></i></span><span>0.9074</span></div>
-                  </div>
-                </div>
-              </div>
-              <div class="bench__row">
-                <div class="bench__title"><span>Hidden</span><small>44 images · vs ImageTracer.js / VTracer</small></div>
-                <div class="bench__pair">
-                  <div class="bench__metric">
-                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:23.45%"></i></span><b>0.9380</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:74.62%"></i></span><span>2.9850</span></div>
-                  </div>
-                  <div class="bench__metric">
-                    <span class="bench__metric-label">SSIM (higher is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.48%"></i></span><b>0.9748</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:88.59%"></i></span><span>0.8859</span></div>
-                  </div>
-                </div>
-              </div>
-              <div class="bench__row">
-                <div class="bench__title"><span>Hidden large</span><small>28 images · vs ImageTracer.js / VTracer</small></div>
-                <div class="bench__pair">
-                  <div class="bench__metric">
-                    <span class="bench__metric-label">ΔE00 (lower is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:14.49%"></i></span><b>0.5796</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:76.33%"></i></span><span>3.0534</span></div>
-                  </div>
-                  <div class="bench__metric">
-                    <span class="bench__metric-label">SSIM (higher is better)</span>
-                    <div class="bench__bar bench__bar--ov"><span class="bench__track"><i style="width:97.18%"></i></span><b>0.9718</b></div>
-                    <div class="bench__bar bench__bar--peer"><span class="bench__track"><i style="width:89.91%"></i></span><span>0.8991</span></div>
                   </div>
                 </div>
               </div>
             </div>
             <div class="bench__foot">
-              <span>ΔE00 bars scaled 0 to 4; SSIM 0 to 1.</span>
+              <span>ΔE00 bars scaled 0 to 4 and SSIM 0 to 1.</span>
               <span>OpenVector maintains vectorbench.</span>
             </div>
           </div>
@@ -649,7 +619,7 @@ Done processing images.</div>
       </div>
       <div class="wm" aria-hidden="true"><span class="wm__type">Ope<span class="wm__n">n</span>Vector</span><canvas class="wm__px"></canvas></div>
       <div class="footer__legal">
-        <span>&copy; 2026 OpenVector by Microck. Updated <time datetime="2026-12-07">7 December 2026</time>.</span>
+        <span>&copy; 2026 OpenVector by Microck. Updated <time datetime="2026-12-14">14 December 2026</time>.</span>
         <span>Product names and logos are trademarks of their owners.</span>
         <div class="socials"></div>
       </div>

@@ -183,66 +183,35 @@ coverage limit. Do not silently turn missing QA into a supported-platform claim.
 
 ### Sign and notarize macOS downloads
 
-CI produces ad-hoc-signed candidate apps, not distribution-ready DMGs. Use those
-CI apps on a matching Mac; do not rebuild while signing. A Developer ID Application
-certificate with its private key and a configured Notary keychain profile are
-required. Apple Development and ad-hoc identities are insufficient.
+Desktop candidates produce ad-hoc-signed apps and matching verification CLIs.
+After the reviewed release merges, sign those exact apps on GitHub Actions.
+The signing workflow requires a successful desktop run from the release branch
+whose source tree matches main. A tree mismatch requires a new candidate.
 
-Work on copies in a task-owned directory. Set `APP` to the extracted app,
-`DEVELOPER_ID` to the distribution identity, `NOTARY_PROFILE` to an existing
-credential profile, and `ARCH` to `arm64` or `x64`. Keep secrets out of command
-arguments and logs. Restore any keychain search-list changes and relock a
-task-unlocked signing keychain afterward. Do not grant privacy permissions
-programmatically; request the required capture/accessibility permission for QA.
+Configure the GitHub environment `macos-signing` for the `main` branch only.
+Store the base64 Developer ID Application PKCS#12 and its password as
+`APPLE_DEVELOPER_ID_P12` and `APPLE_DEVELOPER_ID_P12_PASSWORD`. Store the
+base64 App Store Connect team API private key, key ID and issuer UUID as
+`APPLE_NOTARY_KEY_P8`, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`.
+Keep these secrets out of repository-wide settings and pull request jobs.
 
-Sign the app, archive it for notarization, and require an `Accepted` result:
-
-```bash
-codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP"
-codesign --verify --deep --strict "$APP"
-codesign --display --verbose=4 "$APP"
-ditto -c -k --keepParent "$APP" "$WORKDIR/OpenVector-$ARCH.zip"
-xcrun notarytool submit "$WORKDIR/OpenVector-$ARCH.zip" \
-  --keychain-profile "$NOTARY_PROFILE" --wait --timeout 30m --output-format json \
-  > "$WORKDIR/app-$ARCH-notary.json"
-node -e 'if(require(process.argv[1]).status !== "Accepted") process.exit(1)' \
-  "$WORKDIR/app-$ARCH-notary.json"
-xcrun stapler staple "$APP"
-xcrun stapler validate "$APP"
-spctl --assess --type execute --verbose=2 "$APP"
-```
-
-Check the Developer ID authority chain, secure timestamp, and hardened runtime in
-the signature display. Sign any nested code inside-out before signing the bundle;
-do not use `--deep` as a substitute for signing each code object.
-
-Create and sign a new DMG containing the stapled app and an Applications link.
-Then notarize and staple the DMG itself:
+After the tree comparison in section 5 and before assembling the final payload, run
 
 ```bash
-DMG_ROOT="$WORKDIR/dmg-root-$ARCH"
-DMG="$WORKDIR/openvector-$VERSION-macos-$ARCH.dmg"
-mkdir "$DMG_ROOT"
-ditto "$APP" "$DMG_ROOT/OpenVector.app"
-ln -s /Applications "$DMG_ROOT/Applications"
-hdiutil create -volname OpenVector -srcfolder "$DMG_ROOT" -format UDZO "$DMG"
-codesign --force --timestamp --sign "$DEVELOPER_ID" "$DMG"
-xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" \
-  --wait --timeout 30m --output-format json > "$WORKDIR/dmg-$ARCH-notary.json"
-node -e 'if(require(process.argv[1]).status !== "Accepted") process.exit(1)' \
-  "$WORKDIR/dmg-$ARCH-notary.json"
-xcrun stapler staple "$DMG"
-xcrun stapler validate "$DMG"
-codesign --verify --strict "$DMG"
-hdiutil verify "$DMG"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+gh workflow run sign-macos.yml --repo "$REPO" --ref main -f desktop_run="$DESKTOP_RUN"
+# Set SIGN_RUN to the numeric run ID from the dispatch URL.
+: "${SIGN_RUN:?Set the signing run ID before continuing}"
+gh run view "$SIGN_RUN" --repo "$REPO" --json headSha,conclusion,jobs,url
+test "$(gh run view "$SIGN_RUN" --repo "$REPO" --json headSha,conclusion --jq 'select(.conclusion=="success") | .headSha')" = "$RELEASE_COMMIT"
+gh run download "$SIGN_RUN" --repo "$REPO" --dir "$WORKDIR/signed"
 ```
 
-Mount each final DMG read-only at a task-owned mountpoint. Verify its app signature
-and Gatekeeper assessment, compare it with the signed staging app, and repeat
-conversion and manual save/reopen checks from the mounted or extracted app.
-Detach only the task-owned mount. Retain app and DMG submission IDs and receipts.
-Hash the final stapled DMGs, not the earlier candidates.
+Record SIGN_RUN from the dispatch and require both jobs to succeed on RELEASE_COMMIT.
+Each job signs and notarizes the app, staples it, builds and notarizes the DMG,
+then mounts the stapled DMG read-only and compares a GUI conversion with the CLI.
+Keep both Accepted receipts per architecture in the private release record.
+Check the signature authority, secure timestamp and hardened runtime. Repeat manual
+save and reopen checks on the final mounted apps. Hash only the stapled DMGs.
 
 ## 4. Verify corresponding source and assemble the payload
 
@@ -274,10 +243,10 @@ Require review and relevant checks on the exact candidate head before merging.
 Record the resulting full `RELEASE_COMMIT`. Compare its tree with the tested build
 tree; do not assume a squash merge is identical.
 
-Documentation-only differences may retain identical application binaries. Record
-both commits/trees and the exact documentation delta in provenance. If application
-source, dependencies, build scripts, or packaging inputs change, build and verify
-a new candidate. Do not relabel old artifacts as a new build.
+Record both commits and trees in provenance. The macOS signing workflow requires
+identical trees, including documentation. If they differ, build and verify a new
+candidate. Sign the matching apps as described in section 3 before finishing
+the payload in section 4.
 
 Generate the manifest after signing and stapling are complete:
 

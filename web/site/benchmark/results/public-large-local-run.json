@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-01T06:34:25.266Z",
+  "commit": "397ba588c86b7e7767969e85eb0e4401a4edca3c",
+  "set": "public-large",
+  "images": 42,
+  "setImages": 42,
+  "setDigest": "29f15eb623152f60bd237f31a4d1a01e1106603b6904a6c2ad1adfb6a0afbe81",
+  "only": null,
+  "baseline": "openvector",
+  "timeoutSeconds": 300,
+  "node": "v24.21.0",
+  "playwright": "1.65.1",
+  "chromium": "159.0.8154.6",
+  "platform": "linux 6.8.0-1047-oracle arm64",
+  "cpu": "2 x Neoverse-N1",
+  "memoryGB": 8,
+  "engines": [
+    {
+      "id": "autotrace",
+      "name": "AutoTrace",
+      "set": "color",
+      "settings": "command-line defaults, on the image flattened onto white",
+      "version": "0.40.0",
+      "imported": false
+    },
+    {
+      "id": "autotrace-16",
+      "name": "AutoTrace, 16 colors",
+      "set": "color",
+      "settings": "`-color-count 16`, on the image flattened onto white",
+      "version": "0.40.0",
+      "imported": false
+    },
+    {
+      "id": "imagetracer",
+      "name": "ImageTracer.js",
+      "set": "color",
+      "settings": "the 'default' preset",
+      "version": "1.2.6",
+      "imported": false
+    },
+    {
+      "id": "openvector",
+      "name": "OpenVector",
+      "set": "color",
+      "settings": "`openvector vectorize` with no options (automatic mode)",
+      "version": "0.1.7 (e455094)",
+      "imported": false
+    },
+    {
+      "id": "potrace",
+      "name": "Potrace",
+      "set": "bw",
+      "settings": "command-line defaults, on the image thresholded at 50% gray",
+      "version": "1.16",
+      "imported": false
+    },
+    {
+      "id": "vtracer",
+      "name": "VTracer",
+      "set": "color",
+      "settings": "library defaults",
+      "version": "1.0.0-alpha.4",
+      "imported": false
+    }
+  ],
+  "skipped": []
+}

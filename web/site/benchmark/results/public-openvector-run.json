@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-14T11:38:28.245Z",
+  "commit": null,
+  "set": "public",
+  "images": 101,
+  "setImages": 101,
+  "setDigest": "4cc4811c662c4b585c965aec10eecfa3cda1f71bbd468d304c30cd65a1a5df1b",
+  "only": null,
+  "baseline": "openvector",
+  "timeoutSeconds": 300,
+  "node": "v24.21.0",
+  "playwright": "1.65.1",
+  "chromium": "159.0.8154.6",
+  "platform": "linux 6.8.0-1047-oracle arm64",
+  "cpu": "2 x Neoverse-N1",
+  "memoryGB": 8,
+  "engines": [
+    {
+      "id": "openvector",
+      "name": "OpenVector",
+      "set": "color",
+      "settings": "`openvector vectorize` with no options (automatic mode)",
+      "version": "0.2.1 (edaceab1)",
+      "imported": false
+    }
+  ],
+  "skipped": []
+}
