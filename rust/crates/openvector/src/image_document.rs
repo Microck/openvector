@@ -789,18 +789,48 @@ mod checkpoint_tests{
 mod shading_tests {
     use super::*;
 
+    fn coarse_jpeg(width: i64, height: i64, pixels: &[u8]) -> crate::pixel_input::DecodedImage {
+        // The native encoder uses quality 75. Double its first luma quantizer
+        // to make the two known DC levels coarse enough for palette recovery.
+        let mut bytes = crate::bitmap_codecs::encode_jpeg(width, height, pixels).unwrap();
+        let dqt = bytes.windows(2).position(|pair| pair == [0xff, 0xdb]).unwrap();
+        bytes[dqt + 5] *= 2;
+        crate::jpeg_input::decode_jpeg(&bytes).unwrap()
+    }
+
+    #[test]
+    fn jpeg_stripes_survive_a_flat_luma_and_neutral_chroma_mean() {
+        // The checkerboard selects automatic local color. The lower left
+        // block alternates two colors with the same rounded Y and gray mean.
+        let pixels: Vec<_> = (0..96 * 64).flat_map(|i| {
+            let (x, y) = (i % 96, i / 96);
+            let dark = if y < 24 { (x / 4 + y / 4) % 2 == 1 } else { x < 48 };
+            let gray = if dark { 112 } else { 144 };
+            if x < 16 && y >= 48 {
+                if x % 4 < 2 { [164, 102, 112, 255] } else { [60, 122, 112, 255] }
+            } else {
+                [gray, gray, gray, 255]
+            }
+        }).collect();
+        let image = coarse_jpeg(96, 64, &pixels);
+        let mut doc = CoreSession::default().create_document();
+        doc.set_decoded_source(&image, 0.).unwrap();
+        let trace = doc.run_automatic_with_observers(&json!({"extension":"jpg"}), None, None).unwrap();
+        assert_eq!(trace.settings.palette_mode, 2);
+        let svg = doc.export_svg(&Default::default()).unwrap();
+        assert!(svg.split("fill=\"#").skip(1).any(|s| {
+            let rgb = s.split('"').next().unwrap().as_bytes();
+            rgb.len() == 6 && rgb[..2] != rgb[4..]
+        }), "the gray palette erased the blue stripes");
+    }
+
     #[test]
     fn jpeg_inks_preserve_published_settings_and_manual_segmentation() {
-        // Double the first luma quantizer to make a coarse, edge-aligned
-        // JPEG with two known DC levels. The native encoder uses quality 75.
         let pixels: Vec<_> = (0..32 * 16).flat_map(|i| {
             let luma = if i % 32 < 16 { 96 } else { 160 };
             [luma, luma, luma, 255]
         }).collect();
-        let mut bytes = crate::bitmap_codecs::encode_jpeg(32, 16, &pixels).unwrap();
-        let dqt = bytes.windows(2).position(|pair| pair == [0xff, 0xdb]).unwrap();
-        bytes[dqt + 5] *= 2;
-        let image = crate::jpeg_input::decode_jpeg(&bytes).unwrap();
+        let image = coarse_jpeg(32, 16, &pixels);
         let mut doc = CoreSession::default().create_document();
         doc.set_decoded_source(&image, 0.).unwrap();
         let settings = DocumentSettings {
