@@ -37,6 +37,7 @@ struct Writer<'a> {
     percent: i32,
     svg: String,
     cents: HashMap<u64, i64>,
+    retained: HashSet<[u64; 8]>,
     position: [i64; 2],
     subpath_start: [i64; 2],
     closing_line_bytes: usize,
@@ -206,8 +207,8 @@ impl Writer<'_> {
         }
         Ok(())
     }
-    fn coordinate(&mut self, value: f64) -> Result<i64, VectorOutputError> {
-        if let Some(&n) = self.cents.get(&value.to_bits()) {
+    fn coordinate(cache: &mut HashMap<u64, i64>, value: f64) -> Result<i64, VectorOutputError> {
+        if let Some(&n) = cache.get(&value.to_bits()) {
             return Ok(n);
         }
         let scaled = value * crate::curve_coverage::PATH_UNITS;
@@ -222,7 +223,7 @@ impl Writer<'_> {
                 "Coordinate exceeds exact SVG delta range".into(),
             ));
         }
-        self.cents.insert(value.to_bits(), cents);
+        cache.insert(value.to_bits(), cents);
         Ok(cents)
     }
 
@@ -337,7 +338,7 @@ impl Writer<'_> {
         }
     }
     fn point(&mut self, x: f64, y: f64) -> Result<[i64; 2], VectorOutputError> {
-        Ok([self.coordinate(x)?, self.coordinate(y)?])
+        Ok([Self::coordinate(&mut self.cents, x)?, Self::coordinate(&mut self.cents, y)?])
     }
 }
 impl VectorWriter for Writer<'_> {
@@ -461,27 +462,36 @@ impl VectorWriter for Writer<'_> {
         self.command(b'L', &p);
         self.checkpoint()
     }
-    fn cubic(&mut self, p: &[f64; 8], kind: u8, _: bool) -> Result<(), Self::Error> {
+    fn cubic(&mut self, p: &[f64; 8], kind: u8, backwards: bool) -> Result<(), Self::Error> {
         if kind != 0 {
             let start = self.point(p[0], p[1])?;
             self.command(b'M', &start);
         }
         let mut nums = [0; 6];
         for (i, &v) in p[2..].iter().enumerate() {
-            nums[i] = self.coordinate(v)?;
-        }
-        if let Some(id) = self.active_gradient {
-            let [x,y] = self.point(p[0],p[1])?;
-            let pt = |x:i64,y:i64| lyon_geom::point(x as f64 / 100., y as f64 / 100.);
-            let curve = lyon_geom::CubicBezierSegment { from:pt(x,y),ctrl1:pt(nums[0],nums[1]),ctrl2:pt(nums[2],nums[3]),to:pt(nums[4],nums[5]) };
-            self.include_bounds(id,curve.bounding_box());
+            nums[i] = Self::coordinate(&mut self.cents, v)?;
         }
         let origin = self.position;
         let delta = |i: usize| [nums[i] - origin[0], nums[i+1] - origin[1]];
         let [a,b,end] = [delta(0),delta(2),delta(4)];
-        // Test the emitted integer coordinates, so the decision matches the
-        // geometry readers actually receive.
-        if traces_line(a, b, end) {
+        let line = traces_line(a, b, end) && {
+            let forward = if backwards { crate::vector_output::reverse_cubic_points(p) } else { *p };
+            !self.retained.contains(&forward.map(f64::to_bits))
+        };
+        if let Some(id) = self.active_gradient {
+            let pt = |x:i64,y:i64| lyon_geom::point(x as f64 / 100., y as f64 / 100.);
+            let from = pt(origin[0], origin[1]);
+            let to = pt(nums[4], nums[5]);
+            let bounds = if line {
+                lyon_geom::Box2D::from_points([from, to])
+            } else {
+                lyon_geom::CubicBezierSegment {
+                    from, ctrl1: pt(nums[0],nums[1]), ctrl2: pt(nums[2],nums[3]), to,
+                }.bounding_box()
+            };
+            self.include_bounds(id, bounds);
+        }
+        if line {
             self.command(b'L', &nums[4..]);
         } else if (0..2).all(|k| 3*(a[k]-b[k]) == -end[k] && a[k]%2 == 0) {
             self.command(b'Q', &[origin[0]+3*(a[0]/2),origin[1]+3*(a[1]/2),nums[4],nums[5]]);
@@ -492,13 +502,43 @@ impl VectorWriter for Writer<'_> {
     }
 }
 
+// Use the same rounded coordinates as the path writer. Store only rejected
+// moves, keyed in the graph's direction so both faces keep the same curve.
+fn retained_curves(
+    input: &VectorOutputInput<'_>,
+    cache: &mut HashMap<u64, i64>,
+    output: &mut dyn TextOutput,
+) -> Result<HashSet<[u64; 8]>, VectorOutputError> {
+    let g = input.geometry;
+    if g.cubics.is_empty() { return Ok(HashSet::new()); }
+    // Limit the row index by the graph size even for a sparse, tall viewBox.
+    let height = (input.height as usize).min(g.nodes.len().max(1));
+    let units = 100. * crate::curve_coverage::PATH_UNITS * (input.height as f64 / height as f64);
+    let rejected = crate::curve_topology::rejected_moves(g, height, units, |index, mut c| {
+        for p in [&mut c.from, &mut c.ctrl1, &mut c.ctrl2, &mut c.to] {
+            p.x = Writer::coordinate(cache, p.x)? as f64;
+            p.y = Writer::coordinate(cache, p.y)? as f64;
+        }
+        let delta = |p: lyon_geom::Point<f64>| {
+            [p.x as i64 - c.from.x as i64, p.y as i64 - c.from.y as i64]
+        };
+        let line = index.is_some() && !c.is_linear(0.)
+            && traces_line(delta(c.ctrl1), delta(c.ctrl2), delta(c.to));
+        Ok((c, line.then_some(lyon_geom::CubicBezierSegment {
+            from: c.from, ctrl1: c.from, ctrl2: c.to, to: c.to,
+        })))
+    }, || output.progress(0))?;
+    Ok(g.cubics.iter().zip(rejected).filter_map(|(curve, reject)|
+        reject.then(|| curve.points.map(f64::to_bits))).collect())
+}
+
 /// Whether a cubic from the origin with handles `a`, `b` and end point `end`
 /// (hundredths of an output unit) can be written as a line. Its handles must
 /// lie within one output unit of the chord, with projections ordered along it.
 /// Then the curve stays within one unit of the chord: its projection is a
 /// Bernstein polynomial with monotone coefficients, and its lateral offset is
 /// a convex combination of the handles'. One unit is the output quantization
-/// step, so the line is the same shape at output precision. Writing it as a
+/// step. The topology check can still veto this chord. Writing it as a
 /// line matters beyond bytes: Chromium anti-aliases simple paths
 /// analytically, but paths with many near-straight curve points with coarser
 /// supersampling, which misplaces flat-art edges by up to ~0.2 px.
@@ -623,6 +663,8 @@ pub(crate) fn serialize_painted(
         }
     }
     svg.push_str(r#"<g transform="scale(.0625)">"#);
+    let mut cents = HashMap::new();
+    let retained = retained_curves(input, &mut cents, output)?;
     let mut writer = Writer {
         output,
         gradient_ids,
@@ -630,7 +672,8 @@ pub(crate) fn serialize_painted(
         paint_bounds: HashMap::new(),
         percent: 0,
         svg,
-        cents: HashMap::new(),
+        cents,
+        retained,
         position: [0, 0],
         subpath_start: [0, 0],
         closing_line_bytes: 0,
@@ -697,6 +740,62 @@ mod tests {
         };
         let output = collect_text(|writer| path.write(writer, [800, 800])).unwrap();
         assert_eq!(output, format!("{header}{main}{touching}\"/>{header}{distant}\"/>"));
+    }
+
+    #[test]
+    fn straightening_cannot_collapse_a_lens_or_cross_a_neighbor() {
+        use crate::contour_fitting::{Cubic, FittedGeometry, FitRegion};
+        let node = |x, y| FitNode { x, y, kind: 1, cubic: -1 };
+        let face = |contour, edges| FitRegion {
+            bgra: [0, 0, 0, 255], pixel_count: 1, color_index: 0, parent: -1,
+            contour, edges, boundary: vec![],
+        };
+        let mut g = FittedGeometry {
+            layers: None, cubic_storage_slots: 2,
+            nodes: vec![node(1., 1.), node(11., 1.), node(6., 1.)],
+            cubics: vec![
+                Cubic { index: 0, points: [1., 1., 4., 1.0625, 8., 1.0625, 11., 1.] },
+                Cubic { index: 1, points: [11., 1., 8., 0.9375, 4., 0.9375, 1., 1.] },
+            ],
+            regions: vec![face(vec![0, 1, 2], vec![
+                [0, 1, -1, 0, 1, 0, 1], [1, 1, -1, 1, 0, 1, 0],
+            ])],
+        };
+        let export = |g: &FittedGeometry| collect_text(|out|
+            serialize(&VectorOutputInput::new(g, 12, 4), out)).unwrap();
+        let has_curve = |svg: String| svg.split(" d=\"").skip(1)
+            .any(|s| s.split('"').next().unwrap().contains(['C', 'c', 'Q', 'q']));
+        assert!(has_curve(export(&g)), "both sides of the lens became the same line");
+
+        g.cubics.truncate(1);
+        g.nodes[2] = node(6., 4.);
+        g.regions[0].edges = vec![
+            [0, 1, -1, 0, 1, 0, 1], [1, 0, -1, 1, 2, 1, 2], [2, 0, -1, 2, 0, 2, 0],
+        ];
+        assert!(!has_curve(export(&g)), "the chord is safe without the neighbor");
+        // A straightened top edge has no control-point overhang. Its
+        // object-bounding-box gradient must match an exactly straight edge.
+        let gradient = crate::region_gradient::RegionPaint {
+            geometry: crate::region_gradient::GradientGeometry::Linear {
+                ends: [[1., 1.], [1., 4.]],
+            },
+            colors: [[0; 3], [255; 3]], middle: None,
+        };
+        let paints = crate::region_gradient::RegionPaints::from([(0, gradient)]);
+        let painted = |g: &FittedGeometry| collect_text(|out|
+            serialize_painted(&VectorOutputInput::new(g, 12, 4), Some(&paints), out)).unwrap();
+        let mut straight = g.clone();
+        straight.cubics[0].points = [1., 1., 4., 1., 8., 1., 11., 1.];
+        let reference = painted(&straight);
+        assert!(reference.contains("<linearGradient"));
+        straight.cubics[0].points = [1., 1., 4., 0.9375, 8., 0.9375, 11., 1.];
+        assert_eq!(painted(&straight), reference);
+
+        g.nodes.extend([node(5., 0.), node(7., 0.), node(6., 1.02)]);
+        g.regions.push(face(vec![3, 4, 5], vec![
+            [0, 0, -1, 3, 4, 0, 1], [1, 0, -1, 4, 5, 1, 2], [2, 0, -1, 5, 3, 2, 0],
+        ]));
+        assert!(has_curve(export(&g)), "the chord crosses the triangle tip");
     }
 
     #[test]

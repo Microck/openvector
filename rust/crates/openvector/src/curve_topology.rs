@@ -211,6 +211,31 @@ fn check_positions(
         }
         Some(c)
     };
+    let rejected = rejected_moves(g, height, units, |index, curve| {
+        let current = project(curve).ok_or(())?;
+        if let Some(i) = index && g.cubics[i].points != original[i] {
+            Ok((project(cubic(&original[i])).ok_or(())?, Some(current)))
+        } else {
+            Ok((current, None))
+        }
+    }, || if cancel.load(Ordering::Relaxed) { Err(()) } else { Ok(()) }).ok()?;
+    for (i, curve) in g.cubics.iter_mut().enumerate() {
+        if rejected[i] {
+            curve.points = original[i];
+        }
+    }
+    Some(())
+}
+
+/// Compare each proposed curve with both positions of every adjacent edge.
+/// Straight edges have no cubic index and participate as fixed obstacles.
+pub(super) fn rejected_moves<E>(
+    g: &FittedGeometry,
+    height: usize,
+    units: f64,
+    mut positions: impl FnMut(Option<usize>, Curve) -> Result<(Curve, Option<Curve>), E>,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<Vec<bool>, E> {
     let mut edges = Vec::new();
     let mut rows = vec![Vec::new(); height];
     let mut add = |old: Curve, new: Option<(usize, Curve)>| {
@@ -232,15 +257,10 @@ fn check_positions(
             first_row,
         });
     };
-    let mut rejected = vec![false; original.len()];
-    for (i, (curve, baseline)) in g.cubics.iter().zip(original).enumerate() {
-        let old = project(cubic(baseline))?;
-        let new = if curve.points != *baseline {
-            let c = project(cubic(&curve.points))?;
-            (c != old).then_some((i, c))
-        } else {
-            None
-        };
+    let mut rejected = vec![false; g.cubics.len()];
+    for (i, curve) in g.cubics.iter().enumerate() {
+        let (old, proposal) = positions(Some(i), cubic(&curve.points))?;
+        let new = proposal.filter(|&c| c != old).map(|c| (i, c));
         if let Some((_, c)) = &new {
             rejected[i] = loops(c, &old);
         }
@@ -260,19 +280,20 @@ fn check_positions(
             let from = point(a.x, a.y);
             let to = point(b.x, b.y);
             add(
-                project(Curve {
+                positions(None, Curve {
                     from,
                     ctrl1: from,
                     ctrl2: to,
                     to,
-                })?,
+                })?.0,
                 None,
             );
         }
     }
     for (y, row) in rows.iter_mut().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
+        checkpoint()?;
+        if row.iter().all(|&i| edges[i].new.is_none()) {
+            continue;
         }
         row.sort_unstable_by(|&a, &b| edges[a].bounds.min.x.total_cmp(&edges[b].bounds.min.x));
         for (i, &a) in row.iter().enumerate() {
@@ -307,12 +328,7 @@ fn check_positions(
             }
         }
     }
-    for (i, curve) in g.cubics.iter_mut().enumerate() {
-        if rejected[i] {
-            curve.points = original[i];
-        }
-    }
-    Some(())
+    Ok(rejected)
 }
 
 #[cfg(test)]

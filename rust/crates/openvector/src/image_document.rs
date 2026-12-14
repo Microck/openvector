@@ -325,7 +325,7 @@ impl ImageDocument{
                         .map(|pixels| crate::jpeg_partition::PartitionProposal { pixels, block_span })
                 })
             } else { None };
-            let result=owner.run_with_paints(Raster{width:pixels.width,height:pixels.height,bgra:&pixels.bgra},&mut parameters,palette,selection,jpeg_partition.as_ref(),&mut|event,live|{self.state.segmentation=Some(live.clone());if let Some(minimum)=event.minimum_pixels{self.state.parameters["Segmenter::min_num_pixels"]=json!(minimum)}self.notify(DocumentProgress{stage:"segmentation",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}).map(|_|());self.state.parameters=parameters;
+            let result=owner.run_with_paints(Raster{width:pixels.width,height:pixels.height,bgra:&pixels.bgra},&mut parameters,palette,selection,jpeg_partition.as_ref(),&mut|event,live,changed|{if changed {self.state.segmentation=Some(live.clone());}if let Some(minimum)=event.minimum_pixels{self.state.parameters["Segmenter::min_num_pixels"]=json!(minimum)}self.notify(DocumentProgress{stage:"segmentation",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}).map(|_|());self.state.parameters=parameters;
             if let Err(error)=result{self.state.stage_keys.segmentation.clear();self.state.stage_keys.segmentation_edits.clear();self.state.stage_keys.smoothing.clear();self.state.stage_keys.fitting.clear();return self.interrupted(error)}
             let segmented=owner.into_snapshot();self.region_palette=Some(segmented.palette.clone());self.state.segmentation=Some(segmented);self.region_identity=self.region_identity.wrapping_add(1);self.editor=None;self.committed_editing=None;self.state.contours=None;self.state.smoothing=None;self.state.fitting=None;self.state.stage_keys.segmentation_edits.clear();self.state.stage_keys.smoothing.clear();self.state.stage_keys.fitting.clear();
         }self.finish_task(settings);Ok(())
@@ -623,7 +623,7 @@ impl ImageDocument{
                     let palette = palette_bytes(&map.palette);
                     let accepted = evidence.explains(image.width, image.height, &image.bgra, |i| {
                         palette[map.color_indices[labels[i] as usize] as usize]
-                    });
+                    }, &self.cancel);
                     if self.cancel.load(Ordering::Relaxed) { return Err(CANCEL_TASK.into()); }
                     if !accepted {
                         drop(task);

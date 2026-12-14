@@ -382,8 +382,10 @@ impl JpegQuantization {
     /// and a later gradient might recover detail we conservatively reject.
     pub(crate) fn explains(
         &self, width: usize, height: usize, decoded: &[u8], paint: impl Fn(usize) -> [u8; 4],
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> bool {
-        if !self.strokes.iter().all(|rule| rule.survives(width, height, &paint)) {
+        let cancelled = || cancel.load(std::sync::atomic::Ordering::Relaxed);
+        if !self.strokes.iter().all(|rule| !cancelled() && rule.survives(width, height, &paint)) {
             return false;
         }
         let pixels = decoded.as_chunks::<4>().0;
@@ -391,10 +393,27 @@ impl JpegQuantization {
             let columns = width.div_ceil(plane.width);
             let area = (plane.width * plane.height) as f64;
             let step = plane.level_step();
-            let color = |i| Self::level(paint(i), channel);
+            // Horizontal extrema depend only on the source row. Keep one block
+            // row plus its two halos so adjacent blocks share every projection.
+            let rows = plane.height + 2 * REACH;
+            let mut horizontal = vec![vec![(0., 0.); width]; rows];
+            let mut levels = vec![0.; width];
+            let mut next = 0;
             for (block, &dc) in plane.dc.iter().enumerate() {
+                if cancelled() { return false; }
                 let left = block % columns * plane.width;
                 let top = block / columns * plane.height;
+                while next < (top + plane.height + REACH).min(height) {
+                    if cancelled() { return false; }
+                    for (x, level) in levels.iter_mut().enumerate() {
+                        *level = Self::level(paint(next * width + x), channel);
+                    }
+                    for (x, range) in horizontal[next % rows].iter_mut().enumerate() {
+                        *range = extrema(levels[x.saturating_sub(REACH)..(x + REACH + 1).min(width)]
+                            .iter().copied());
+                    }
+                    next += 1;
+                }
                 let first = top * width + left;
                 let mut detail = false;
                 let mut decoded_detail = false;
@@ -408,18 +427,11 @@ impl JpegQuantization {
                         let i = y * width + x;
                         raw += Self::level(pixels[i], channel);
                         decoded_detail |= pixels[i] != pixels[first];
-                        // The coverage fit moves each coordinate at most
-                        // MAX_COORDINATE_MOVE per pass for FIT_PASSES passes, so
-                        // an edge can land up to REACH pixels from its label.
-                        // A box sample mixes the cells the moved edges cross;
-                        // its extrema lie in the window of that radius.
                         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
                         for ny in y.saturating_sub(REACH)..=(y + REACH).min(height - 1) {
-                            for nx in x.saturating_sub(REACH)..=(x + REACH).min(width - 1) {
-                                let v = color(ny * width + nx);
-                                lo = lo.min(v);
-                                hi = hi.max(v);
-                            }
+                            let (min, max) = horizontal[ny % rows][x];
+                            lo = lo.min(min);
+                            hi = hi.max(max);
                         }
                         detail |= lo != hi;
                         low += lo;
@@ -447,6 +459,30 @@ impl JpegQuantization {
 #[cfg(test)]
 mod jpeg_evidence_tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn component_windows_share_projections_across_partial_blocks_and_stop_on_cancel() {
+        let (width, height) = (19, 27);
+        let evidence = JpegQuantization {
+            planes: vec![BlockMeans {
+                width: 8, height: 8, step: 16, dc: vec![0; 12], detail: vec![false; 12],
+            }],
+            strokes: vec![],
+        };
+        let decoded = vec![128; width * height * 4];
+        let calls = std::cell::Cell::new(0);
+        let cancel = AtomicBool::new(false);
+        let paint = |_| { calls.set(calls.get() + 1); [128; 4] };
+        assert!(evidence.explains(width, height, &decoded, paint, &cancel));
+        assert_eq!(calls.get(), width * height);
+        calls.set(0);
+        assert!(!evidence.explains(width, height, &decoded, |i| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            paint(i)
+        }, &cancel));
+        assert_eq!(calls.get(), width);
+    }
 
     #[test]
     fn minority_chroma_can_disprove_a_luma_plateau() {
@@ -610,7 +646,7 @@ mod jpeg_evidence_tests {
         for row in 8..16 { pixels[row * 16 + 8..row * 16 + 16].fill([0; 4]); }
         let mut decoded = pixels;
         decoded[7 * 16 + 7] = [96; 4]; // Quarter coverage from the opposite corner.
-        assert!(evidence.explains(16, 16, decoded.as_flattened(), |i| pixels[i]));
+        assert!(evidence.explains(16, 16, decoded.as_flattened(), |i| pixels[i], &AtomicBool::new(false)));
     }
 
     #[test]
@@ -628,14 +664,14 @@ mod jpeg_evidence_tests {
             decoded[row * 16 + 8..row * 16 + 16].fill([0; 4]);
             segmented[row * 16 + 8..row * 16 + 16].fill([0; 4]);
         }
-        assert!(evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i]));
+        assert!(evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i], &AtomicBool::new(false)));
         segmented.fill([144; 4]);
         // Even a matching DC cannot hide missing detail.
         evidence.planes[0].dc = vec![8, 8];
-        assert!(!evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i]));
+        assert!(!evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i], &AtomicBool::new(false)));
         // A missing flat accent can fail on its mean alone.
         evidence.planes[0].detail[0] = false;
         evidence.planes[0].dc[1] = -64;
-        assert!(!evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i]));
+        assert!(!evidence.explains(16, 8, decoded.as_flattened(), |i| segmented[i], &AtomicBool::new(false)));
     }
 }
