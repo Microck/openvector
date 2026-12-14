@@ -11,6 +11,14 @@ mod repair;
 pub(crate) use repair::{damp_coordinates, repair_crossings, restrict_coordinates};
 
 type Curve = CubicBezierSegment<f64>;
+/// The smallest box holding both boxes. Box2D::union treats a zero-area box
+/// as empty and drops it, but a horizontal or vertical segment has one, and
+/// its extent still counts: for curve row indexing here, and for the bounds a
+/// bounding-box gradient maps onto in the SVG writer.
+pub(crate) fn hull(a: Box2D<f64>, b: Box2D<f64>) -> Box2D<f64> {
+    Box2D::new(a.min.min(b.min), a.max.max(b.max))
+}
+
 fn cubic(p: &[f64; 8]) -> Curve {
     Curve {
         from: point(p[0], p[1]),
@@ -203,12 +211,39 @@ fn check_positions(
         }
         Some(c)
     };
+    let rejected = rejected_moves(g, height, units, |index, curve| {
+        let current = project(curve).ok_or(())?;
+        if let Some(i) = index && g.cubics[i].points != original[i] {
+            Ok((project(cubic(&original[i])).ok_or(())?, Some(current)))
+        } else {
+            Ok((current, None))
+        }
+    }, || if cancel.load(Ordering::Relaxed) { Err(()) } else { Ok(()) }).ok()?;
+    for (i, curve) in g.cubics.iter_mut().enumerate() {
+        if rejected[i] {
+            curve.points = original[i];
+        }
+    }
+    Some(())
+}
+
+/// Compare each proposed curve with both positions of every adjacent edge.
+/// Straight edges have no cubic index and participate as fixed obstacles.
+pub(super) fn rejected_moves<E>(
+    g: &FittedGeometry,
+    height: usize,
+    units: f64,
+    mut positions: impl FnMut(Option<usize>, Curve) -> Result<(Curve, Option<Curve>), E>,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<Vec<bool>, E> {
     let mut edges = Vec::new();
     let mut rows = vec![Vec::new(); height];
     let mut add = |old: Curve, new: Option<(usize, Curve)>| {
         let mut bounds = old.fast_bounding_box();
         if let Some((_, c)) = &new {
-            bounds = bounds.union(&c.fast_bounding_box());
+            // Not Box2D::union, which drops a straight axis-aligned curve's
+            // zero-area box and with it the rows that curve occupies.
+            bounds = hull(bounds, c.fast_bounding_box());
         }
         let first_row = ((bounds.min.y / units).floor() as usize).min(height - 1);
         let last_row = ((bounds.max.y / units).floor() as usize).min(height - 1);
@@ -222,15 +257,10 @@ fn check_positions(
             first_row,
         });
     };
-    let mut rejected = vec![false; original.len()];
-    for (i, (curve, baseline)) in g.cubics.iter().zip(original).enumerate() {
-        let old = project(cubic(baseline))?;
-        let new = if curve.points != *baseline {
-            let c = project(cubic(&curve.points))?;
-            (c != old).then_some((i, c))
-        } else {
-            None
-        };
+    let mut rejected = vec![false; g.cubics.len()];
+    for (i, curve) in g.cubics.iter().enumerate() {
+        let (old, proposal) = positions(Some(i), cubic(&curve.points))?;
+        let new = proposal.filter(|&c| c != old).map(|c| (i, c));
         if let Some((_, c)) = &new {
             rejected[i] = loops(c, &old);
         }
@@ -250,19 +280,20 @@ fn check_positions(
             let from = point(a.x, a.y);
             let to = point(b.x, b.y);
             add(
-                project(Curve {
+                positions(None, Curve {
                     from,
                     ctrl1: from,
                     ctrl2: to,
                     to,
-                })?,
+                })?.0,
                 None,
             );
         }
     }
     for (y, row) in rows.iter_mut().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
+        checkpoint()?;
+        if row.iter().all(|&i| edges[i].new.is_none()) {
+            continue;
         }
         row.sort_unstable_by(|&a, &b| edges[a].bounds.min.x.total_cmp(&edges[b].bounds.min.x));
         for (i, &a) in row.iter().enumerate() {
@@ -297,18 +328,22 @@ fn check_positions(
             }
         }
     }
-    for (i, curve) in g.cubics.iter_mut().enumerate() {
-        if rejected[i] {
-            curve.points = original[i];
-        }
-    }
-    Some(())
+    Ok(rejected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::contour_fitting::Cubic;
+
+    #[test]
+    fn hull_keeps_zero_area_boxes() {
+        let edge = |a: [f64; 2], b: [f64; 2]| Box2D::from_points([point(a[0], a[1]), point(b[0], b[1])]);
+        // The four sides of a 1600 by 58 rectangle, each a zero-area box.
+        let sides = [edge([0., 0.], [1600., 0.]), edge([1600., 0.], [1600., 58.]),
+            edge([1600., 58.], [0., 58.]), edge([0., 58.], [0., 0.])];
+        assert_eq!(sides.into_iter().reduce(hull), Some(edge([0., 0.], [1600., 58.])));
+    }
 
     #[test]
     fn shared_line_endpoint_is_not_an_interior_crossing() {

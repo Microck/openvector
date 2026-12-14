@@ -212,6 +212,12 @@ struct Pair {
     b: u32,
     rev: [u32; 2],
 }
+impl Pair {
+    fn is_live(&self, parent: &[usize]) -> bool {
+        let (a, b) = (self.a as usize, self.b as usize);
+        parent[a] == a && parent[b] == b
+    }
+}
 impl Eq for Pair {}
 impl Ord for Pair {
     fn cmp(&self, b: &Self) -> Ordering {
@@ -227,9 +233,59 @@ impl PartialOrd for Pair {
         Some(self.cmp(b))
     }
 }
+
+// Only the highest occupied range needs a heap. By the time a lower
+// range is reached many of its pairs have lost an endpoint, so they
+// never need to be ordered. The range width has no effect on ranking.
+struct MergeQueue {
+    pending: Vec<Vec<Pair>>,
+    active: BinaryHeap<Pair>,
+}
+
+impl MergeQueue {
+    const RANGES_PER_BIT: usize = 8;
+
+    fn new() -> Self {
+        Self {
+            pending: (0..128 * Self::RANGES_PER_BIT).map(|_| Vec::new()).collect(),
+            active: BinaryHeap::new(),
+        }
+    }
+
+    fn push(&mut self, pair: Pair) {
+        let bucket = (pair.gain * Self::RANGES_PER_BIT as f64) as usize;
+        if let Some(pending) = self.pending.get_mut(bucket) {
+            pending.push(pair);
+        } else {
+            // Gains may increase after a merge. All events at or above the
+            // current range compete immediately, using the full Pair order.
+            self.active.push(pair);
+        }
+    }
+
+    fn pop(&mut self, parent: &[usize]) -> Option<Pair> {
+        while self.active.is_empty() {
+            let mut range = self.pending.pop()?;
+            if range.is_empty() {
+                continue;
+            }
+            range.retain(|pair| pair.is_live(parent));
+            self.active = BinaryHeap::from(range);
+        }
+        self.active.pop()
+    }
+
+    fn retain_live(&mut self, parent: &[usize]) {
+        self.active.retain(|pair| pair.is_live(parent));
+        for range in &mut self.pending {
+            range.retain(|pair| pair.is_live(parent));
+        }
+    }
+}
+
 fn enqueue(
     nodes: &[Node],
-    heap: &mut BinaryHeap<Pair>,
+    queue: &mut MergeQueue,
     a: usize,
     b: usize,
     length: u32,
@@ -238,7 +294,7 @@ fn enqueue(
     let (a, b) = (a.min(b), a.max(b));
     let gain = nodes[a].gain(&nodes[b], length as usize, prior);
     if gain > 0. {
-        heap.push(Pair {
+        queue.push(Pair {
             gain,
             // Raster size is bounded by INT32_MAX. IDs and merge revisions
             // therefore fit exactly without changing event ordering.
@@ -315,7 +371,6 @@ pub(super) fn partition(
         }
     }
     let mut parent: Vec<_> = (0..nodes.len()).collect();
-    let mut heap = BinaryHeap::new();
     // The diagonal Haar detail cancels affine ramps. Estimate the noise
     // from the nonconstant 2-by-2 supports, including quantization variance.
     let mut details = Vec::new();
@@ -355,19 +410,18 @@ pub(super) fn partition(
     let mut merged = 0;
     let mut cleanup_live = nodes.len();
     loop {
+        let mut queue = MergeQueue::new();
+        let before = merged;
         for (a, n) in nodes.iter().enumerate() {
-            n.neighbors.visit_from(a + 1, |b, len| enqueue(&nodes, &mut heap, a, b, len, prior));
+            n.neighbors.visit_from(a + 1, |b, len| enqueue(&nodes, &mut queue, a, b, len, prior));
         }
-        if heap.is_empty() {
-            break;
-        }
-        while let Some(pair) = heap.pop() {
+        while let Some(pair) = queue.pop(&parent) {
             let (mut a, mut b) = (pair.a as usize, pair.b as usize);
             if [nodes[a].revision, nodes[b].revision] != pair.rev.map(|r| r as usize) {
                 // Changed endpoint statistics invalidate this score. Reprice
                 // on demand, leaving unrelated boundaries at their old rank.
                 if let Some(length) = nodes[a].neighbors.get(b) {
-                    enqueue(&nodes, &mut heap, a, b, length, prior);
+                    enqueue(&nodes, &mut queue, a, b, length, prior);
                 }
                 continue;
             }
@@ -393,19 +447,19 @@ pub(super) fn partition(
                     nodes[j].neighbors.remove(b);
                     nodes[j].neighbors.add(a, len);
                     let length = nodes[a].neighbors.add(j, len);
-                    enqueue(&nodes, &mut heap, a, j, length, prior);
+                    enqueue(&nodes, &mut queue, a, j, length, prior);
                 }
             });
             let live = nodes.len() - merged;
             if live <= cleanup_live / 2 {
                 // Dead endpoints never acquire adjacency again. Live stale
                 // events remain available for the original repricing.
-                heap.retain(|pair| {
-                    let (a, b) = (pair.a as usize, pair.b as usize);
-                    parent[a] == a && parent[b] == b
-                });
+                queue.retain_live(&parent);
                 cleanup_live = live;
             }
+        }
+        if merged == before {
+            break;
         }
     }
     for i in 0..parent.len() {
@@ -457,6 +511,29 @@ mod tests {
                 assert_eq!(left.cmp(right), expected);
             }
         }
+    }
+
+    #[test]
+    fn deferred_pairs_keep_exact_priority_when_gains_rise() {
+        let mut queue = MergeQueue::new();
+        let mut parent = [0, 1, 2, 3];
+        let pair = |gain, b| Pair { gain, a: 0, b, rev: [0; 2] };
+        queue.push(pair(1., 1));
+        queue.push(pair(2., 2));
+        queue.push(pair(2., 1));
+        queue.push(pair(0.5, 3));
+        assert!(queue.pop(&parent) == Some(pair(2., 1)));
+
+        // A merge can add both a higher gain and a closer competitor in
+        // the current range. The lower pending pair with endpoint 1 dies.
+        parent[1] = 0;
+        queue.push(pair(2.0_f64.next_up(), 3));
+        queue.push(pair(200., 2));
+        assert!(queue.pop(&parent) == Some(pair(200., 2)));
+        assert!(queue.pop(&parent) == Some(pair(2.0_f64.next_up(), 3)));
+        assert!(queue.pop(&parent) == Some(pair(2., 2)));
+        assert!(queue.pop(&parent) == Some(pair(0.5, 3)));
+        assert!(queue.pop(&parent).is_none());
     }
 
     #[test]

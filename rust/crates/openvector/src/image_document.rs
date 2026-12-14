@@ -1,5 +1,5 @@
 //! Native document cache, live core and controller lifetimes.
-use crate::{document_controls::*,palette::{CoreSession,PreparedPaletteAnalysis,AnalysisControls,AnalyzedPalette},image_resize::{OwnedImage,reduce_working_image},image_pipeline::{prepare_original_image,analyze_prepared_image,ImageState,AnalyzedImage},image_preparation::{composite_source_image,filter_prepared_image},settings::{resolve_parameters,NUMERIC_DATA},segmentation_state::{PaintSelection,SegmentationState,SegmentationSnapshot},region_data::Raster,contours::{Geometry,ContourInput,extract_contours},contour_smoothing::{SmoothedContours,SmoothContourInput,smooth_with_corner_policy},contour_fitting::{ContourFitter,FittedGeometry,FitterSnapshot,FittingParameters},vector_output::{OutputShapes,assemble_output_shapes},segmentation_editor::{SegmentationEditor,EditorSnapshot,EditorCheckpoint},background_editor::{BackgroundEditor,BackgroundSnapshot},editor_input::EditorPointer};
+use crate::{document_controls::*,palette::{CoreSession,PreparedPaletteAnalysis,AnalysisControls,AnalyzedPalette},image_resize::{OwnedImage,reduce_working_image},image_pipeline::{prepare_original_image,analyze_prepared_image,ImageState,AnalyzedImage},image_preparation::{composite_source_image,filter_prepared_image},settings::{resolve_parameters,NUMERIC_DATA},segmentation_state::{PaintSelection,SegmentationState,SegmentationSnapshot},region_data::Raster,contours::{Geometry,ContourInput,extract_contours},contour_smoothing::{SmoothedContours,SmoothContourInput,smooth_with_corner_policy},contour_fitting::{ContourFitter,FittedGeometry,FitterSnapshot,FittingParameters},vector_output::{OutputShapes,assemble_output_shapes},segmentation_editor::{SegmentationEditor,EditorSnapshot,EditorCheckpoint},background_editor::{BackgroundEditor,BackgroundSnapshot},editor_input::EditorPointer,jpeg_input::JpegQuantization};
 use serde_json::{Value,json};
 use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
 /// Reserved callback control signal, equivalent to requesting cancellation at
@@ -10,7 +10,7 @@ fn observer_result<T>(cancel:&AtomicBool,result:Result<T,String>)->Result<T,Stri
     result
 }
 #[derive(Clone,Debug)]
-pub struct DocumentSource{pub width:usize,pub height:usize,pub bgra:Vec<u8>,pub has_alpha:bool,pub shadow_control:f64,pub jpeg_block_span:Option<usize>}
+pub struct DocumentSource{pub width:usize,pub height:usize,pub bgra:Vec<u8>,pub has_alpha:bool,pub shadow_control:f64,pub jpeg_block_span:Option<usize>,pub jpeg_quantization:Option<Arc<JpegQuantization>>}
 #[derive(Clone,Debug,Default)]
 pub struct DocumentClassification{pub category:i32,pub quality:i32,pub palette_mode:i32,pub color_count:i32}
 #[derive(Clone,Debug,Default)]
@@ -33,7 +33,7 @@ pub struct AutomaticSelection{pub settings:DocumentSettings,pub palette_count:Op
 pub type DocumentStageObserver<'a>=dyn FnMut(&str,&TaskResult,&AutomaticSelection)->Result<(),String>+'a;
 #[derive(Clone,Debug)]
 pub struct AutomaticResult{pub settings:DocumentSettings,pub palette_count:Option<usize>,pub source_alpha_type:u8,pub recommended_background_mode:i32,pub state:DocumentSnapshot}
-pub struct ImageDocument{jpeg_block_span:Option<usize>,session:CoreSession,state:DocumentSnapshot,palette_raster:Arc<OwnedImage>,candidates:Vec<Option<AnalyzedPalette>>,shadowing:bool,cluster_colors:bool,shadow_control:Option<i32>,source_alpha_type:Option<u8>,cancel:Arc<AtomicBool>,fitter:Option<ContourFitter>,region_identity:u64,fitter_identity:u64,region_palette:Option<Vec<f32>>,editor:Option<SegmentationEditor>,committed_editing:Option<EditorCheckpoint>,background:BackgroundEditor,pointer:EditorPointer,automatic_premultiplied_colors:bool,segmentation_palette_premultiplied:bool,paint_selection:PaintSelection,automatic_palettes:Vec<(i32,Vec<f32>)>}
+pub struct ImageDocument{jpeg_block_span:Option<usize>,jpeg_quantization:Option<Arc<JpegQuantization>>,session:CoreSession,state:DocumentSnapshot,palette_raster:Arc<OwnedImage>,candidates:Vec<Option<AnalyzedPalette>>,shadowing:bool,cluster_colors:bool,shadow_control:Option<i32>,source_alpha_type:Option<u8>,cancel:Arc<AtomicBool>,fitter:Option<ContourFitter>,region_identity:u64,fitter_identity:u64,region_palette:Option<Vec<f32>>,editor:Option<SegmentationEditor>,committed_editing:Option<EditorCheckpoint>,background:BackgroundEditor,pointer:EditorPointer,automatic_premultiplied_colors:bool,segmentation_palette_premultiplied:bool,paint_selection:PaintSelection,automatic_palettes:Vec<(i32,Vec<f32>)>}
 fn palette_bytes(palette: &[f32]) -> Vec<[u8; 4]> {
     palette.as_chunks::<4>().0.iter()
         .map(|c| std::array::from_fn(|i| (c[i] * 255.).round() as u8)).collect()
@@ -161,7 +161,7 @@ impl ImageDocument{
     pub fn new(session:CoreSession)->Self{
         let mut parameters=NUMERIC_DATA["constructor"].clone();parameters["usePalette"]=json!(false);parameters["shadowing"]=json!(true);parameters["clusterColors"]=json!(true);
         let state=DocumentSnapshot{original:OwnedImage::default(),source:OwnedImage::default(),working:OwnedImage::default(),settings:DocumentSettings::default(),classification:DocumentClassification{category:-1,..Default::default()},parameters,stage_keys:StageKeys::default(),completed:[0;25],scores:[1e10;25],palettes:vec![Vec::new();25],segmentation:None,contours:None,smoothing:None,fitting:None,processed:false,status:0,progress:0,cancelled:false,random_state:session.random_state()};
-        Self{jpeg_block_span:None,session,state,palette_raster:Arc::default(),candidates:vec![None;25],shadowing:true,cluster_colors:true,shadow_control:None,source_alpha_type:None,cancel:Arc::new(AtomicBool::new(false)),fitter:None,region_identity:0,fitter_identity:0,region_palette:None,editor:None,committed_editing:None,background:BackgroundEditor::default(),pointer:EditorPointer{previous_point:[-1.0,-1.0]},automatic_premultiplied_colors:false,segmentation_palette_premultiplied:false,paint_selection:PaintSelection::Configured,automatic_palettes:Vec::new()}
+        Self{jpeg_block_span:None,jpeg_quantization:None,session,state,palette_raster:Arc::default(),candidates:vec![None;25],shadowing:true,cluster_colors:true,shadow_control:None,source_alpha_type:None,cancel:Arc::new(AtomicBool::new(false)),fitter:None,region_identity:0,fitter_identity:0,region_palette:None,editor:None,committed_editing:None,background:BackgroundEditor::default(),pointer:EditorPointer{previous_point:[-1.0,-1.0]},automatic_premultiplied_colors:false,segmentation_palette_premultiplied:false,paint_selection:PaintSelection::Configured,automatic_palettes:Vec::new()}
     }
     pub fn snapshot(&self)->DocumentSnapshot{self.refresh_snapshot(self.state.clone())}
     /// Stage observers can change shared cancellation or random state without
@@ -214,7 +214,7 @@ impl ImageDocument{
     pub fn set_decoded_source(&mut self,image:&crate::pixel_input::DecodedImage,shadow_control:f64)->Result<(),String>{
         if image.jpeg_block_span == Some(0) { return Err("JPEG block span must be positive.".into()); }
         self.set_source(image.width,image.height,&image.bgra,image.has_alpha,shadow_control)?;
-        self.jpeg_block_span=image.jpeg_block_span;
+        self.jpeg_block_span=image.jpeg_block_span;self.jpeg_quantization=image.jpeg_quantization.clone();
         Ok(())
     }
     fn install_source(&mut self,original:OwnedImage,shadow_control:i32){self.state.source=original.clone();self.state.original=original;self.shadow_control=Some(shadow_control);self.state.parameters["shadowControl"]=json!(shadow_control)}
@@ -244,7 +244,7 @@ impl ImageDocument{
             let original=prepare_original_image(source.width,source.height,&source.bgra,source.has_alpha)?;
             let control=source.shadow_control;
             if !control.is_finite()||control.fract()!=0.0||control<i32::MIN as f64||control>i32::MAX as f64{return Err("Document source shadowControl must be an explicit signed int32 integer.".into())}
-            self.install_source(original,control as i32);self.jpeg_block_span=source.jpeg_block_span;
+            self.install_source(original,control as i32);self.jpeg_block_span=source.jpeg_block_span;self.jpeg_quantization=source.jpeg_quantization;
             self.state.settings=settings;Ok(())
         })();
         if result.is_err(){self.state.status=1}result
@@ -298,8 +298,25 @@ impl ImageDocument{
         let c=analysis.image_analysis.classification;let p=analysis.palette_analysis.classification;self.state.classification=DocumentClassification{category:c.image_type as i32,quality:c.quality as i32,palette_mode:p.mode as i32,color_count:p.color_count as i32};self.finish_cancellable_task(settings.clone());Ok(TaskResult{did_work:true,settings,state:self.snapshot(),analysis:Some(analysis)})
     }
     pub fn segment(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;self.segment_settings(settings,PaintSelection::Configured,input["paletteEncoding"].as_str(),observer)?;Ok(self.snapshot())}
-    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection==PaintSelection::Local || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
-        if work{self.paint_selection=selection;self.segmentation_palette_premultiplied=retain_automatic_colors;self.automatic_premultiplied_colors=retain_automatic_colors;self.prepare_source(&settings)?;self.state.working=self.state.source.clone();let pixels=self.state.working.clone();let palette=matches!(settings.palette_mode,0|1).then_some(settings.palette.as_slice());let mut owner=SegmentationState::new(self.state.segmentation.as_ref(),pixels.width,pixels.height,palette);self.region_palette=None;if let Some(f)=self.state.fitting.as_mut(){f.complete=false}let mut parameters=self.state.parameters.clone();
+    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection!=PaintSelection::Configured || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
+        if work {
+            self.paint_selection = selection;
+            self.segmentation_palette_premultiplied = retain_automatic_colors;
+            self.automatic_premultiplied_colors = retain_automatic_colors;
+            self.prepare_source(&settings)?;
+            self.state.working = self.state.source.clone();
+            let pixels = self.state.working.clone();
+            // Observers have already received the settings. Keep the
+            // proposed colors private to the segmentation stage.
+            let dc = self.jpeg_plateau_palette();
+            let palette = match settings.palette_mode {
+                0 | 1 => Some(settings.palette.as_slice()),
+                _ => dc.as_deref(),
+            };
+            let mut owner = SegmentationState::new(self.state.segmentation.as_ref(), pixels.width, pixels.height, palette);
+            self.region_palette = None;
+            if let Some(f) = self.state.fitting.as_mut() { f.complete = false; }
+            let mut parameters = self.state.parameters.clone();
             // JPEG damage belongs to the decoded source. Document preprocessing
             // remains the paint/geometry input, not a second denoising input.
             let jpeg_partition = if selection == PaintSelection::Local {
@@ -308,7 +325,7 @@ impl ImageDocument{
                         .map(|pixels| crate::jpeg_partition::PartitionProposal { pixels, block_span })
                 })
             } else { None };
-            let result=owner.run_with_paints(Raster{width:pixels.width,height:pixels.height,bgra:&pixels.bgra},&mut parameters,palette,selection,jpeg_partition.as_ref(),&mut|event,live|{self.state.segmentation=Some(live.clone());if let Some(minimum)=event.minimum_pixels{self.state.parameters["Segmenter::min_num_pixels"]=json!(minimum)}self.notify(DocumentProgress{stage:"segmentation",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}).map(|_|());self.state.parameters=parameters;
+            let result=owner.run_with_paints(Raster{width:pixels.width,height:pixels.height,bgra:&pixels.bgra},&mut parameters,palette,selection,jpeg_partition.as_ref(),&mut|event,live,changed|{if changed {self.state.segmentation=Some(live.clone());}if let Some(minimum)=event.minimum_pixels{self.state.parameters["Segmenter::min_num_pixels"]=json!(minimum)}self.notify(DocumentProgress{stage:"segmentation",phase:event.phase,substep:event.substep,counter:event.counter,fraction:event.fraction,percent:event.percent,color_count:None,iteration:None},&mut observer)}).map(|_|());self.state.parameters=parameters;
             if let Err(error)=result{self.state.stage_keys.segmentation.clear();self.state.stage_keys.segmentation_edits.clear();self.state.stage_keys.smoothing.clear();self.state.stage_keys.fitting.clear();return self.interrupted(error)}
             let segmented=owner.into_snapshot();self.region_palette=Some(segmented.palette.clone());self.state.segmentation=Some(segmented);self.region_identity=self.region_identity.wrapping_add(1);self.editor=None;self.committed_editing=None;self.state.contours=None;self.state.smoothing=None;self.state.fitting=None;self.state.stage_keys.segmentation_edits.clear();self.state.stage_keys.smoothing.clear();self.state.stage_keys.fitting.clear();
         }self.finish_task(settings);Ok(())
@@ -561,8 +578,65 @@ impl ImageDocument{
         // Keep the selected palette provenance even if segmentation is interrupted.
         // Current fitted geometry retains its own encoding until segmentation replaces it.
         self.remember_generated_palette(selection.settings.palette_mode,&selection.settings.palette);
-        for stage in ["segmentation","smoothing","fitting"]{let result=self.run_task_with_paints(stage,&Value::Object(selection.settings.to_json()),PaintSelection::Local,observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;if result.did_work&&result.state.status==2{return Err(CANCEL_TASK.into())}if stage=="segmentation"{self.automatic_premultiplied_colors=self.state.stage_keys.segmentation_edits.is_empty();}if let Some(cb)=on_stage.as_deref_mut(){cb(stage,&result,&selection)?}}
+        self.run_paint_stages(&selection,true,observer,on_stage)?;
         Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:selection.recommended_background_mode,state:self.snapshot()})
+    }
+    fn jpeg_plateau_palette(&self) -> Option<Vec<f32>> {
+        if self.paint_selection != PaintSelection::JpegPlateaus { return None; }
+        let evidence = self.jpeg_quantization.as_ref()?;
+        let image = &self.state.original;
+        let inks = evidence.plateau_palette(image.width, &image.bgra)?;
+        if !evidence.covers_levels(image.width, &image.bgra, &inks) { return None; }
+        let palette: Vec<_> = inks.iter().flatten().map(|&x| f32::from(x) / 255.).collect();
+        (!fixed_palette_misses_shading(image, &palette)).then_some(palette)
+    }
+    /// Discard at most one segmentation. Only the chosen labels reach
+    /// smoothing, which consumes the session random stream, and fitting.
+    fn run_paint_stages(
+        &mut self,
+        selection: &AutomaticSelection,
+        automatic: bool,
+        mut observer: Option<&mut DocumentObserver>,
+        mut on_stage: Option<&mut DocumentStageObserver>,
+    ) -> Result<(), String> {
+        let settings = Value::Object(selection.settings.to_json());
+        let trial = self.jpeg_quantization.as_ref().filter(|evidence| {
+            let image = &self.state.original;
+            // Batch analysis can leave a suggested palette even when
+            // segmentation uses unrestricted colors.
+            automatic && (selection.settings.palette_mode == 2 ||
+                evidence.covers_levels(image.width, &image.bgra, &palette_bytes(&selection.settings.palette)))
+        }).cloned();
+        let mut paints = match (automatic, trial.as_ref(), selection.settings.palette_mode) {
+            (true, None, _) => PaintSelection::Local,
+            (true, Some(_), 2) => PaintSelection::JpegPlateaus,
+            _ => PaintSelection::Configured,
+        };
+        for stage in ["segmentation", "smoothing", "fitting"] {
+            let mut task = self.run_task_with_paints(stage, &settings, paints, observer.as_deref_mut())?;
+            if task.did_work && task.state.status == 2 { return Err(CANCEL_TASK.into()); }
+            if stage == "segmentation" && automatic {
+                if let Some(evidence) = &trial {
+                    let image = &self.state.original;
+                    let map = self.state.segmentation.as_ref().ok_or("Missing JPEG segmentation.")?;
+                    let labels = map.indices.as_deref().ok_or("Missing JPEG labels.")?;
+                    let palette = palette_bytes(&map.palette);
+                    let accepted = evidence.explains(image.width, image.height, &image.bgra, |i| {
+                        palette[map.color_indices[labels[i] as usize] as usize]
+                    }, &self.cancel);
+                    if self.cancel.load(Ordering::Relaxed) { return Err(CANCEL_TASK.into()); }
+                    if !accepted {
+                        drop(task);
+                        paints = PaintSelection::Local;
+                        task = self.run_task_with_paints(stage, &settings, paints, observer.as_deref_mut())?;
+                        if task.state.status == 2 { return Err(CANCEL_TASK.into()); }
+                    }
+                }
+                self.automatic_premultiplied_colors = self.state.stage_keys.segmentation_edits.is_empty();
+            }
+            if let Some(cb) = on_stage.as_deref_mut() { cb(stage, &task, selection)?; }
+        }
+        Ok(())
     }
     pub fn run_batch_image(&mut self,input:&Value)->Result<AutomaticResult,String>{self.run_batch_image_with_observers(input,None,None)}
     pub fn run_batch_image_with_observers(&mut self,input:&Value,mut observer:Option<&mut DocumentObserver>,mut on_stage:Option<&mut DocumentStageObserver>)->Result<AutomaticResult,String>{
@@ -588,7 +662,7 @@ impl ImageDocument{
                 Some(2)
             }
         } else if requested.palette_mode==1&&requested.color_count!=0{Some(requested.color_count as usize)}else{self.minimum_palette()}.ok_or("Batch palette selection found no eligible candidate.")?;self.apply_selected_palette(&mut selection, count, automatic_palette);self.remember_generated_palette(selection.settings.palette_mode,&selection.settings.palette)}
-        for stage in ["segmentation","smoothing","fitting"]{let result=self.run_task_with_paints(stage,&Value::Object(selection.settings.to_json()),if automatic_palette {PaintSelection::Local} else {PaintSelection::Configured},observer.as_mut().map(|o|&mut **o as &mut DocumentObserver))?;if result.state.status==2{return Err(CANCEL_TASK.into())}if let Some(cb)=on_stage.as_deref_mut(){cb(stage,&result,&selection)?}}
+        self.run_paint_stages(&selection,automatic_palette,observer,on_stage)?;
         Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:selection.recommended_background_mode,state:self.snapshot()})
     }
     pub fn begin_editing(&mut self)->Result<EditorSnapshot,String>{
@@ -675,7 +749,7 @@ mod checkpoint_tests{
         document.set_source(2, 2, &original, false, 0.).unwrap();
         let invalid = crate::pixel_input::DecodedImage {
             width: 2, height: 2, bgra: vec![0; 16], has_alpha: false,
-            format: "jpeg", jpeg_block_span: Some(0),
+            format: "jpeg", jpeg_block_span: Some(0), jpeg_quantization: None,
         };
         assert_eq!(document.set_decoded_source(&invalid, 0.), Err("JPEG block span must be positive.".into()));
         assert_eq!(document.state.original.bgra, original);
@@ -714,6 +788,70 @@ mod checkpoint_tests{
 #[cfg(test)]
 mod shading_tests {
     use super::*;
+
+    fn coarse_jpeg(width: i64, height: i64, pixels: &[u8]) -> crate::pixel_input::DecodedImage {
+        // The native encoder uses quality 75. Double its first luma quantizer
+        // to make the two known DC levels coarse enough for palette recovery.
+        let mut bytes = crate::bitmap_codecs::encode_jpeg(width, height, pixels).unwrap();
+        let dqt = bytes.windows(2).position(|pair| pair == [0xff, 0xdb]).unwrap();
+        bytes[dqt + 5] *= 2;
+        crate::jpeg_input::decode_jpeg(&bytes).unwrap()
+    }
+
+    #[test]
+    fn jpeg_stripes_survive_a_flat_luma_and_neutral_chroma_mean() {
+        // The checkerboard selects automatic local color. The lower left
+        // block alternates two colors with the same rounded Y and gray mean.
+        let pixels: Vec<_> = (0..96 * 64).flat_map(|i| {
+            let (x, y) = (i % 96, i / 96);
+            let dark = if y < 24 { (x / 4 + y / 4) % 2 == 1 } else { x < 48 };
+            let gray = if dark { 112 } else { 144 };
+            if x < 16 && y >= 48 {
+                if x % 4 < 2 { [164, 102, 112, 255] } else { [60, 122, 112, 255] }
+            } else {
+                [gray, gray, gray, 255]
+            }
+        }).collect();
+        let image = coarse_jpeg(96, 64, &pixels);
+        let mut doc = CoreSession::default().create_document();
+        doc.set_decoded_source(&image, 0.).unwrap();
+        let trace = doc.run_automatic_with_observers(&json!({"extension":"jpg"}), None, None).unwrap();
+        assert_eq!(trace.settings.palette_mode, 2);
+        let svg = doc.export_svg(&Default::default()).unwrap();
+        assert!(svg.split("fill=\"#").skip(1).any(|s| {
+            let rgb = s.split('"').next().unwrap().as_bytes();
+            rgb.len() == 6 && rgb[..2] != rgb[4..]
+        }), "the gray palette erased the blue stripes");
+    }
+
+    #[test]
+    fn jpeg_inks_preserve_published_settings_and_manual_segmentation() {
+        let pixels: Vec<_> = (0..32 * 16).flat_map(|i| {
+            let luma = if i % 32 < 16 { 96 } else { 160 };
+            [luma, luma, luma, 255]
+        }).collect();
+        let image = coarse_jpeg(32, 16, &pixels);
+        let mut doc = CoreSession::default().create_document();
+        doc.set_decoded_source(&image, 0.).unwrap();
+        let settings = DocumentSettings {
+            category: 2, quality: 2, palette_mode: 2, background_mode: 0, ..Default::default()
+        };
+        let selection = AutomaticSelection {
+            settings: settings.clone(), palette_count: None, recommended_background_mode: 0,
+        };
+        let mut observe = |_: &str, task: &TaskResult, published: &AutomaticSelection| {
+            assert_eq!(published.settings, settings);
+            assert_eq!(task.state.settings, settings);
+            assert_eq!(published.palette_count, None);
+            Ok(())
+        };
+        doc.run_paint_stages(&selection, true, None, Some(&mut observe)).unwrap();
+        let palette = &doc.state.segmentation.as_ref().unwrap().palette;
+        assert_eq!(palette_bytes(palette), [[64, 64, 64, 255], [192, 192, 192, 255]]);
+        let manual = doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap();
+        assert!(manual.did_work);
+        assert!(!doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap().did_work);
+    }
 
     #[test]
     fn automatic_trace_keeps_translucent_ink_distinct_from_clear() {

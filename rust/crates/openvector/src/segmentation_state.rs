@@ -8,6 +8,7 @@ use crate::segmentation::{ProgressUpdate,segment_with_moments};
 pub(crate) enum PaintSelection {
     #[default]
     Configured,
+    JpegPlateaus,
     Local,
 }
 
@@ -28,25 +29,60 @@ impl SegmentationState {
     pub fn snapshot(&self)->&SegmentationSnapshot {&self.state}
     pub fn into_snapshot(self)->SegmentationSnapshot {self.state}
     pub fn run(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
-        self.run_with_paints(raster,parameters,palette,PaintSelection::Configured,None,on_progress)
+        self.run_with_paints(raster,parameters,palette,PaintSelection::Configured,None,&mut |event, live, _| on_progress(event, live))
     }
-    pub(crate) fn run_with_paints(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,selection:PaintSelection,jpeg_partition:Option<&crate::jpeg_partition::PartitionProposal>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
-        let profile=format!("segmentation-{}-{}",if palette.is_some() && selection==PaintSelection::Configured{"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
-        let ranges=&PROGRESS["profiles"][&profile];let mut previous=None;
+    pub(crate) fn run_with_paints(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,selection:PaintSelection,jpeg_partition:Option<&crate::jpeg_partition::PartitionProposal>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot,bool)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
+        let profile=format!("segmentation-{}-{}",if palette.is_some() && selection!=PaintSelection::Local{"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
+        let ranges=&PROGRESS["profiles"][&profile];let mut previous: Option<SegmentationProgress> = None;
         let state=&mut self.state;
         let mut checkpoint=|phase:i32,substep:i32,counter:i32,updated:ProgressUpdate<'_>|->Result<(),String>{
             if let Some(v)=updated.indices{state.indices=Some(v.to_vec());}if let Some(v)=updated.palette{state.palette=v.to_vec();}if let Some(v)=updated.counts{state.counts=v.to_vec();}if let Some(v)=updated.color_indices{state.color_indices=v.to_vec();}
-            if previous==Some((phase,substep,counter)){return Ok(());}previous=Some((phase,substep,counter));
+            // Waiting for the other JPEG partition repeats the last event.
+            // Poll the observer without cloning the same snapshot on every row.
+            if let Some(event) = previous
+                && (event.phase, event.substep, event.counter) == (phase, substep, counter)
+            {
+                return if jpeg_partition.is_some() { on_progress(event, state, false) } else { Ok(()) };
+            }
             let key=format!("{phase}:{substep}");let range=ranges[&key].as_array().ok_or_else(||format!("Unrecovered segmentation progress range: {profile}/{key}."))?;
             let (start,end,lower,upper)=(range[0].as_f64().unwrap(),range[1].as_f64().unwrap(),range[2].as_f64().unwrap(),range[3].as_f64().unwrap());
             let count=counter as f64;let fraction=if count<=lower{start}else if count>=upper{end}else{(end-start)*((count-lower)/(upper-lower))+start};
-            on_progress(SegmentationProgress{phase,substep,counter,fraction,percent:(fraction*100.0+0.5).floor() as i32,minimum_pixels:updated.minimum_pixels},state)
+            let event = SegmentationProgress{phase,substep,counter,fraction,percent:(fraction*100.0+0.5).floor() as i32,minimum_pixels:updated.minimum_pixels};
+            previous = Some(event);
+            on_progress(event, state, true)
         };
         checkpoint(2,-1,0,ProgressUpdate::default())?;
         match selection {
-            PaintSelection::Configured => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
+            PaintSelection::Configured | PaintSelection::JpegPlateaus => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
             PaintSelection::Local => crate::segmentation::segment_local(raster,parameters,palette,jpeg_partition,Some(&mut checkpoint))?,
         };
         Ok(&self.state)
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn jpeg_wait_checkpoint_reaches_the_document_observer() {
+    let raster = Raster { width: 1, height: 2, bgra: &[255; 8] };
+    let proposal = crate::jpeg_partition::PartitionProposal {
+        pixels: raster.bgra.to_vec(), block_span: 8,
+    };
+    let mut parameters = crate::settings::resolve_parameters(&serde_json::json!({
+        "stage": "segmentation", "mode": "basic", "category": "photograph", "quality": "low"
+    })).unwrap();
+    let mut owner = SegmentationState::new(None, 1, 2, None);
+    let mut counters = Vec::new();
+    let result = owner.run_with_paints(raster, &mut parameters, None, PaintSelection::Local,
+        Some(&proposal), &mut |event, _, changed| {
+            if (event.phase, event.substep) == (3, 1) {
+                counters.push(event.counter);
+                if counters.len() == 3 {
+                    assert!(!changed);
+                    return Err("cancel".into());
+                }
+            }
+            Ok(())
+        });
+    assert_eq!(result.unwrap_err(), "cancel");
+    assert_eq!(counters, [0, 13, 13]);
 }

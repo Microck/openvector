@@ -130,4 +130,7 @@ pub struct DecodedImage {
     pub format: &'static str,
     /// Long side of the encoded JPEG MCU, retained for partition evidence.
     pub jpeg_block_span: Option<usize>,
+    /// Stored DCT evidence of a grayscale or YCbCr JPEG, for automatic
+    /// model selection (see `ImageDocument::run_automatic_with_observers`).
+    pub jpeg_quantization: Option<std::sync::Arc<crate::jpeg_input::JpegQuantization>>,
 }

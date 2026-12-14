@@ -41,19 +41,24 @@ fn transform(
         .map(|z| [z.re * scale, z.im * scale])
         .collect()
 }
+/// L0 gradient smoothing (Xu et al. 2011) solved in the Fourier domain.
+///
+/// Each half-quadratic step solves a screened Poisson problem per channel whose
+/// Fourier operator is a real, even scalar per frequency. Such an operator keeps
+/// real signals real, so two channels share one complex transform: blue and green
+/// ride as the real and imaginary parts, red rides alone. Two transforms per step
+/// instead of three, and with two workers both run at once.
 fn smooth(input: &[[u8; 3]], w: usize, h: usize) -> Vec<[u8; 3]> {
-    let mut planners: Vec<_> = (0..3).map(|_| rustfft::FftPlanner::new()).collect();
+    const PAIRS: [(usize, Option<usize>); 2] = [(0, Some(1)), (2, None)];
+    let mut planners: Vec<_> = PAIRS.iter().map(|_| rustfft::FftPlanner::new()).collect();
     let mut current: Vec<[f64; 3]> = input.iter().map(|p| p.map(|v| v as f64 / 255.0)).collect();
-    let original: Vec<_> = (0..3)
-        .map(|c| {
-            transform(
-                &current.iter().map(|p| [p[c], 0.0]).collect::<Vec<_>>(),
-                w,
-                h,
-                false,
-                &mut planners[c],
-            )
-        })
+    let pack = |values: &[[f64; 3]], (re, im): (usize, Option<usize>)| -> Vec<Complex> {
+        values.iter().map(|p| [p[re], im.map_or(0.0, |c| p[c])]).collect()
+    };
+    let original: Vec<_> = PAIRS
+        .iter()
+        .zip(&mut planners)
+        .map(|(&pair, planner)| transform(&pack(&current, pair), w, h, false, planner))
         .collect();
     // The Fourier Laplacian depends only on image dimensions. Retain the
     // original operation order so caching cannot change partition rounding.
@@ -84,42 +89,40 @@ fn smooth(input: &[[u8; 3]], w: usize, h: usize) -> Vec<[u8; 3]> {
                 }
             }
         }
-        // Each channel keeps its own planner and operation order. Only scheduling
-        // differs across native threads; collection preserves BGR channel order.
-        let update = |(c, planner): (usize, &mut rustfft::FftPlanner<f64>)| {
+        // Each pair keeps its own planner and operation order. Only scheduling
+        // differs across native threads; collection preserves the pair order.
+        let adjoint_at = |c: usize, x: usize, y: usize| {
+            let i = y * w + x;
+            dx[y * w + (x + w - 1) % w][c] - dx[i][c] + dy[((y + h - 1) % h) * w + x][c] - dy[i][c]
+        };
+        let update = |(k, planner): (usize, &mut rustfft::FftPlanner<f64>)| {
+            let (re, im) = PAIRS[k];
             let mut adjoint = vec![[0.0; 2]; w * h];
             for y in 0..h {
                 for x in 0..w {
-                    let i = y * w + x;
-                    adjoint[i][0] = dx[y * w + (x + w - 1) % w][c] - dx[i][c]
-                        + dy[((y + h - 1) % h) * w + x][c]
-                        - dy[i][c];
+                    adjoint[y * w + x] = [adjoint_at(re, x, y), im.map_or(0.0, |c| adjoint_at(c, x, y))];
                 }
             }
             let mut frequency = transform(&adjoint, w, h, false, planner);
-            for y in 0..h {
-                for x in 0..w {
-                    let i = y * w + x;
-                    let lap = laplacian[i];
-                    for k in 0..2 {
-                        frequency[i][k] =
-                            (original[c][i][k] + beta * frequency[i][k]) / (1.0 + beta * lap);
-                    }
+            for (i, z) in frequency.iter_mut().enumerate() {
+                let scale = 1.0 + beta * laplacian[i];
+                for part in 0..2 {
+                    z[part] = (original[k][i][part] + beta * z[part]) / scale;
                 }
             }
-            let spatial = transform(&frequency, w, h, true, planner);
-            spatial.into_iter().map(|z| z[0]).collect::<Vec<_>>()
+            transform(&frequency, w, h, true, planner)
         };
         #[cfg(not(target_arch = "wasm32"))]
-        let channels: Vec<_> = {
+        let pairs: Vec<_> = {
             use rayon::prelude::*;
             planners.par_iter_mut().enumerate().map(update).collect()
         };
         #[cfg(target_arch = "wasm32")]
-        let channels = planners.iter_mut().enumerate().map(update);
-        for (c, channel) in channels.into_iter().enumerate() {
-            for (pixel, value) in current.iter_mut().zip(channel) {
-                pixel[c] = value;
+        let pairs: Vec<_> = planners.iter_mut().enumerate().map(update).collect();
+        for ((re, im), spatial) in PAIRS.into_iter().zip(pairs) {
+            for (pixel, z) in current.iter_mut().zip(spatial) {
+                pixel[re] = z[0];
+                if let Some(c) = im { pixel[c] = z[1]; }
             }
         }
         beta *= 2.0;
