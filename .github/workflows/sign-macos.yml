@@ -1,0 +1,77 @@
+name: Sign macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_run:
+        description: Successful desktop candidate run ID for the merged release
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    environment: macos-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ARCH: ${{ matrix.arch }}
+      DESKTOP_RUN: ${{ inputs.desktop_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Require the reviewed candidate tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$DESKTOP_RUN" =~ ^[0-9]+$ ]]
+          version=$(node -p "require('./package.json').version")
+          head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "release/$version" '
+              select(.path == ".github/workflows/desktop-candidates.yml" and
+                     .event == "pull_request" and .conclusion == "success" and
+                     .head_repository.full_name == $repo and .head_branch == $branch)
+              | .head_sha')
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = "$(git rev-parse 'HEAD^{tree}')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-macos-${{ matrix.arch }}
+          run-id: ${{ inputs.desktop_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Extract and verify the candidate
+        run: |
+          tar -xzf "candidate/openvector-$VERSION-macos-$ARCH-candidate.tar.gz"
+          codesign --verify --deep --strict OpenVector.app
+          chmod +x candidate/verification-cli
+          mkdir signed
+      - name: Sign, notarize and verify the mounted DMG
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          : "${APPLE_DEVELOPER_ID_P12:?Missing signing certificate}" "${APPLE_NOTARY_KEY_P8:?Missing notary key}"
+          bash tools/sign-notarize-macos.sh OpenVector.app \
+            "signed/openvector-$VERSION-macos-$ARCH.dmg" "$ARCH" "$PWD/candidate/verification-cli"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-macos-${{ matrix.arch }}
+          path: signed/
+          if-no-files-found: error

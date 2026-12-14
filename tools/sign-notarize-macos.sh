@@ -62,8 +62,9 @@ if [ -n "${APPLE_DEVELOPER_ID_P12:-}" ]; then
 
   P12_PATH="$WORKDIR/certificate.p12"
   printf '%s' "$APPLE_DEVELOPER_ID_P12" | base64 --decode > "$P12_PATH"
-  security import "$P12_PATH" -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" -A -t cert -f pkcs12 -k "$EPHEMERAL_KEYCHAIN"
+  security import "$P12_PATH" -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign -t cert -f pkcs12 -k "$EPHEMERAL_KEYCHAIN"
   rm -f "$P12_PATH"
+  unset APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_P12_PASSWORD
 
   security list-keychains -d user -s "$EPHEMERAL_KEYCHAIN" ${ORIG_KEYCHAINS[@]+"${ORIG_KEYCHAINS[@]}"}
   security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASS" "$EPHEMERAL_KEYCHAIN" >/dev/null
@@ -90,6 +91,7 @@ if [ -n "${APPLE_NOTARY_KEY_P8:-}" ]; then
   : "${APPLE_NOTARY_ISSUER_ID:?APPLE_NOTARY_ISSUER_ID is required with APPLE_NOTARY_KEY_P8}"
   KEY_PATH="$WORKDIR/AuthKey.p8"
   printf '%s' "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$KEY_PATH"
+  unset APPLE_NOTARY_KEY_P8
   NOTARY_ARGS=(--key "$KEY_PATH" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
 elif [ -n "${APPLE_ID:-}" ]; then
   : "${APPLE_APP_PASSWORD:?APPLE_APP_PASSWORD is required with APPLE_ID}"
@@ -150,6 +152,7 @@ spctl --assess --type open --context context:primary-signature --verbose=2 "$OUT
 MOUNTPOINT="$WORKDIR/mnt-$ARCH"
 mkdir -p "$MOUNTPOINT"
 hdiutil attach "$OUTPUT_DMG" -readonly -nobrowse -mountpoint "$MOUNTPOINT" >/dev/null
+diff -qr "$APP" "$MOUNTPOINT/OpenVector.app"
 codesign --verify --deep --strict "$MOUNTPOINT/OpenVector.app"
 spctl --assess --type execute --verbose=2 "$MOUNTPOINT/OpenVector.app"
 if [ -n "$VERIFY_CLI" ]; then
