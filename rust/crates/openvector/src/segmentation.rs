@@ -265,6 +265,19 @@ fn quantized_plateau_regions(raster: Raster<'_>, labels: &[i32], block_span: usi
 mod plateau_choice_tests {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn cancellation_after_proposal_reaches_caller() {
+        let raster = Raster { width: 1, height: 2, bgra: &[255; 8] };
+        let mut checkpoints = Vec::new();
+        let cancelled = partition_pair(raster, raster, &mut |i, total| {
+            checkpoints.push((i, total));
+            if checkpoints.len() == 3 { Err("cancel".into()) } else { Ok(()) }
+        });
+        assert_eq!(cancelled.unwrap_err(), "cancel");
+        assert_eq!(checkpoints, [(0, 4), (1, 4), (1, 4)]);
+    }
+
     #[test]
     fn quantized_plateau_rejects_texture_and_unsupported_regions() {
         let mut pixels = vec![128u8; 64 * 64 * 4];
@@ -280,6 +293,41 @@ mod plateau_choice_tests {
         let small = Raster { width: 17, height: 17, bgra: &small_pixels };
         assert_eq!(quantized_plateau_regions(small, &vec![0; 17 * 17], 8), [false]);
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn partition_pair(
+    raster: Raster<'_>,
+    proposal: Raster<'_>,
+    progress: &mut impl FnMut(usize, usize) -> Result<(), String>,
+) -> Result<(Vec<i32>, Result<Vec<i32>, String>), String> {
+    use std::sync::mpsc::{sync_channel, TrySendError};
+
+    // The sink stays on the caller. Coalesce checkpoints during the proposal,
+    // then repeat its last progress value while waiting. Dropping the receiver
+    // on either cancellation stops the worker at its next checkpoint.
+    std::thread::scope(|scope| {
+        let (tx, checkpoints) = sync_channel(1);
+        let original = scope.spawn(move || crate::region_tree::partition(raster, &mut |_, _| {
+            match tx.try_send(()) {
+                Ok(()) | Err(TrySendError::Full(_)) => Ok(()),
+                Err(TrySendError::Disconnected(_)) => Err(String::new()),
+            }
+        }));
+        let mut last = (0, 0);
+        let proposed = crate::region_tree::partition(proposal, &mut |i, total| {
+            last = (i, total);
+            progress(i, total)
+        }).and_then(|labels| {
+            for () in &checkpoints {
+                progress(last.0, last.1)?;
+            }
+            Ok(labels)
+        });
+        drop(checkpoints);
+        let labels = original.join().map_err(|_| "Segmentation worker panicked.".to_string());
+        Ok((proposed?, labels?))
+    })
 }
 
 pub(crate) fn segment_local(
@@ -299,14 +347,26 @@ pub(crate) fn segment_local(
     let mut partition_progress = |i,total| {
         publish(&mut sink,3,1,counter(i,total),ProgressUpdate::default())
     };
-    let proposed = crate::region_tree::partition(partition_raster, &mut partition_progress)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let (proposed, mut speculative) = match jpeg_partition {
+        Some(_) => {
+            let (proposed, original) = partition_pair(raster, partition_raster, &mut partition_progress)?;
+            (proposed, Some(original))
+        }
+        None => (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let (proposed, mut speculative) = (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None::<Result<Vec<i32>, String>>);
     let mut labels = if let Some(proposal) = jpeg_partition {
         let accepted = quantized_plateau_regions(raster, &proposed, proposal.block_span);
         let has_accepted_pixels = proposed.iter().any(|&id| accepted[id as usize]);
         if accepted.iter().all(|&value| value) {
             proposed
         } else {
-            let original = crate::region_tree::partition(raster, &mut partition_progress)?;
+            let original = match speculative.take() {
+                Some(original) => original?,
+                None => crate::region_tree::partition(raster, &mut partition_progress)?,
+            };
             if !has_accepted_pixels {
                 original
             } else {

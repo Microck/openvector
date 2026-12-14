@@ -88,6 +88,13 @@ Failed Open preserves the previous image, document state, settings, and export
 eligibility. This was explicitly chosen instead of reproducing the original's
 measured failed-open behavior.
 
+For JPEG input with a deblocking proposal, native builds (desktop, CLI and Node
+addon) partition the original raster on a second thread while the proposal is
+partitioned, and drop that result when every proposed region is accepted. The
+web build has no threads, so it partitions the original raster only after the
+proposal is rejected somewhere. Both orders produce the same regions and the
+same SVG; only wall time and CPU time differ.
+
 ## Limits
 
 - The reference suites have the failures listed above. Exact parity and an
