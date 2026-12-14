@@ -298,8 +298,25 @@ impl ImageDocument{
         let c=analysis.image_analysis.classification;let p=analysis.palette_analysis.classification;self.state.classification=DocumentClassification{category:c.image_type as i32,quality:c.quality as i32,palette_mode:p.mode as i32,color_count:p.color_count as i32};self.finish_cancellable_task(settings.clone());Ok(TaskResult{did_work:true,settings,state:self.snapshot(),analysis:Some(analysis)})
     }
     pub fn segment(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;self.segment_settings(settings,PaintSelection::Configured,input["paletteEncoding"].as_str(),observer)?;Ok(self.snapshot())}
-    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection==PaintSelection::Local || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
-        if work{self.paint_selection=selection;self.segmentation_palette_premultiplied=retain_automatic_colors;self.automatic_premultiplied_colors=retain_automatic_colors;self.prepare_source(&settings)?;self.state.working=self.state.source.clone();let pixels=self.state.working.clone();let palette=matches!(settings.palette_mode,0|1).then_some(settings.palette.as_slice());let mut owner=SegmentationState::new(self.state.segmentation.as_ref(),pixels.width,pixels.height,palette);self.region_palette=None;if let Some(f)=self.state.fitting.as_mut(){f.complete=false}let mut parameters=self.state.parameters.clone();
+    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection!=PaintSelection::Configured || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
+        if work {
+            self.paint_selection = selection;
+            self.segmentation_palette_premultiplied = retain_automatic_colors;
+            self.automatic_premultiplied_colors = retain_automatic_colors;
+            self.prepare_source(&settings)?;
+            self.state.working = self.state.source.clone();
+            let pixels = self.state.working.clone();
+            // Observers have already received the settings. Keep the
+            // proposed colors private to the segmentation stage.
+            let dc = self.jpeg_plateau_palette();
+            let palette = match settings.palette_mode {
+                0 | 1 => Some(settings.palette.as_slice()),
+                _ => dc.as_deref(),
+            };
+            let mut owner = SegmentationState::new(self.state.segmentation.as_ref(), pixels.width, pixels.height, palette);
+            self.region_palette = None;
+            if let Some(f) = self.state.fitting.as_mut() { f.complete = false; }
+            let mut parameters = self.state.parameters.clone();
             // JPEG damage belongs to the decoded source. Document preprocessing
             // remains the paint/geometry input, not a second denoising input.
             let jpeg_partition = if selection == PaintSelection::Local {
@@ -564,6 +581,15 @@ impl ImageDocument{
         self.run_paint_stages(&selection,true,observer,on_stage)?;
         Ok(AutomaticResult{settings:selection.settings,palette_count:selection.palette_count,source_alpha_type:alpha,recommended_background_mode:selection.recommended_background_mode,state:self.snapshot()})
     }
+    fn jpeg_plateau_palette(&self) -> Option<Vec<f32>> {
+        if self.paint_selection != PaintSelection::JpegPlateaus { return None; }
+        let evidence = self.jpeg_quantization.as_ref()?;
+        let image = &self.state.original;
+        let inks = evidence.plateau_palette(image.width, &image.bgra)?;
+        if !evidence.covers_levels(image.width, &image.bgra, &inks) { return None; }
+        let palette: Vec<_> = inks.iter().flatten().map(|&x| f32::from(x) / 255.).collect();
+        (!fixed_palette_misses_shading(image, &palette)).then_some(palette)
+    }
     /// Discard at most one segmentation. Only the chosen labels reach
     /// smoothing, which consumes the session random stream, and fitting.
     fn run_paint_stages(
@@ -581,7 +607,11 @@ impl ImageDocument{
             automatic && (selection.settings.palette_mode == 2 ||
                 evidence.covers_levels(image.width, &image.bgra, &palette_bytes(&selection.settings.palette)))
         }).cloned();
-        let mut paints = if automatic && trial.is_none() { PaintSelection::Local } else { PaintSelection::Configured };
+        let mut paints = match (automatic, trial.as_ref(), selection.settings.palette_mode) {
+            (true, None, _) => PaintSelection::Local,
+            (true, Some(_), 2) => PaintSelection::JpegPlateaus,
+            _ => PaintSelection::Configured,
+        };
         for stage in ["segmentation", "smoothing", "fitting"] {
             let mut task = self.run_task_with_paints(stage, &settings, paints, observer.as_deref_mut())?;
             if task.did_work && task.state.status == 2 { return Err(CANCEL_TASK.into()); }
@@ -758,6 +788,40 @@ mod checkpoint_tests{
 #[cfg(test)]
 mod shading_tests {
     use super::*;
+
+    #[test]
+    fn jpeg_inks_preserve_published_settings_and_manual_segmentation() {
+        // Double the first luma quantizer to make a coarse, edge-aligned
+        // JPEG with two known DC levels. The native encoder uses quality 75.
+        let pixels: Vec<_> = (0..32 * 16).flat_map(|i| {
+            let luma = if i % 32 < 16 { 96 } else { 160 };
+            [luma, luma, luma, 255]
+        }).collect();
+        let mut bytes = crate::bitmap_codecs::encode_jpeg(32, 16, &pixels).unwrap();
+        let dqt = bytes.windows(2).position(|pair| pair == [0xff, 0xdb]).unwrap();
+        bytes[dqt + 5] *= 2;
+        let image = crate::jpeg_input::decode_jpeg(&bytes).unwrap();
+        let mut doc = CoreSession::default().create_document();
+        doc.set_decoded_source(&image, 0.).unwrap();
+        let settings = DocumentSettings {
+            category: 2, quality: 2, palette_mode: 2, background_mode: 0, ..Default::default()
+        };
+        let selection = AutomaticSelection {
+            settings: settings.clone(), palette_count: None, recommended_background_mode: 0,
+        };
+        let mut observe = |_: &str, task: &TaskResult, published: &AutomaticSelection| {
+            assert_eq!(published.settings, settings);
+            assert_eq!(task.state.settings, settings);
+            assert_eq!(published.palette_count, None);
+            Ok(())
+        };
+        doc.run_paint_stages(&selection, true, None, Some(&mut observe)).unwrap();
+        let palette = &doc.state.segmentation.as_ref().unwrap().palette;
+        assert_eq!(palette_bytes(palette), [[64, 64, 64, 255], [192, 192, 192, 255]]);
+        let manual = doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap();
+        assert!(manual.did_work);
+        assert!(!doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap().did_work);
+    }
 
     #[test]
     fn automatic_trace_keeps_translucent_ink_distinct_from_clear() {

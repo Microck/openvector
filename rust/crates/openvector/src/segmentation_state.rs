@@ -8,6 +8,7 @@ use crate::segmentation::{ProgressUpdate,segment_with_moments};
 pub(crate) enum PaintSelection {
     #[default]
     Configured,
+    JpegPlateaus,
     Local,
 }
 
@@ -31,7 +32,7 @@ impl SegmentationState {
         self.run_with_paints(raster,parameters,palette,PaintSelection::Configured,None,on_progress)
     }
     pub(crate) fn run_with_paints(&mut self,raster:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,selection:PaintSelection,jpeg_partition:Option<&crate::jpeg_partition::PartitionProposal>,on_progress:&mut dyn FnMut(SegmentationProgress,&SegmentationSnapshot)->Result<(),String>)->Result<&SegmentationSnapshot,String>{
-        let profile=format!("segmentation-{}-{}",if palette.is_some() && selection==PaintSelection::Configured{"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
+        let profile=format!("segmentation-{}-{}",if palette.is_some() && selection!=PaintSelection::Local{"fixed"}else{"unlimited"},if parameters["Shared::is_anti_aliased"].as_f64()==Some(1.0){"antialiased"}else{"aliased"});
         let ranges=&PROGRESS["profiles"][&profile];let mut previous=None;
         let state=&mut self.state;
         let mut checkpoint=|phase:i32,substep:i32,counter:i32,updated:ProgressUpdate<'_>|->Result<(),String>{
@@ -44,7 +45,7 @@ impl SegmentationState {
         };
         checkpoint(2,-1,0,ProgressUpdate::default())?;
         match selection {
-            PaintSelection::Configured => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
+            PaintSelection::Configured | PaintSelection::JpegPlateaus => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
             PaintSelection::Local => crate::segmentation::segment_local(raster,parameters,palette,jpeg_partition,Some(&mut checkpoint))?,
         };
         Ok(&self.state)
