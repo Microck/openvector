@@ -79,6 +79,6 @@ interaction.
 Network ads belong on the landing page, which is not cross-origin isolated.
 Only `/editor/` sends the isolation headers, so ad scripts and frames load on `/`.
 Keep provider JavaScript out of the editor.
-The landing page loads Google AdSense (`ca-pub-1182866151080746`), and `site/ads.txt` authorizes it.
-Its one display unit (`landing-display`, slot `1491555265`) sits between the CLI and Questions sections and hides itself when unfilled.
+The landing page and the content pages (guides, about, privacy, terms) load Google AdSense (`ca-pub-1182866151080746`), and `site/ads.txt` authorizes it.
+The display unit `landing-display` (slot `1491555265`) sits between the CLI and Questions sections on the landing page and after the article on each guide, and hides itself when unfilled.
 Google's consent message (AdSense Privacy & messaging) covers visitors in the EEA, the UK and Switzerland.

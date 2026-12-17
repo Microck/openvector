@@ -374,6 +374,8 @@
 
   @media (prefers-reduced-motion: reduce) { .bm * { transition: none; } }
 </style>
+<!-- Google AdSense. Content pages load it too, so the site review sees the guides, not just the landing page. The editor never loads it (see web/README.md). -->
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
 </head>
 <body>
 <!-- A results report on the landing page's system (system.css, its tokens, nav and footer). The sections sit in
@@ -539,6 +541,15 @@ OPENVECTOR_BIN=/path/to/openvector RAYON_NUM_THREADS=2 node bench.mjs --engines 
     </div>
   </section>
 </article>
+
+<!-- AdSense display unit "landing-display", reused below each guide, after the article and away from editor links. -->
+<aside class="ad-slot" aria-label="Advertisement">
+  <div class="wrap">
+    <p class="ad-slot__label">Advertisement</p>
+    <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-1182866151080746" data-ad-slot="1491555265" data-ad-format="auto" data-full-width-responsive="true"></ins>
+    <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+  </div>
+</aside>
 </main>
 
 <footer class="footer closing footer--sun" id="contact" aria-labelledby="close-h">
