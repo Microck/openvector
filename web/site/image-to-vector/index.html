@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Convert an image to vector free: a complete guide · OpenVector</title>
-<meta name="description" content="How to turn a PNG, JPEG or other raster image into an editable vector, which images work, which settings to pick and which format to export. Free, in your browser.">
+<title>How to convert an image to vector for free · OpenVector</title>
+<meta name="description" content="Convert a PNG or JPEG to vector in six steps, free and in your browser. See the settings that turned an 81-path trace into 5 clean paths.">
 <link rel="canonical" href="https://openvector.app/image-to-vector/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="OpenVector">
 <meta property="og:url" content="https://openvector.app/image-to-vector/">
-<meta property="og:title" content="Convert an image to vector free: a complete guide">
-<meta property="og:description" content="How to turn a PNG, JPEG or other raster image into an editable vector, which images work, which settings to pick and which format to export. Free, in your browser.">
+<meta property="og:title" content="How to convert an image to vector for free">
+<meta property="og:description" content="Convert a PNG or JPEG to vector in six steps, free and in your browser. See the settings that turned an 81-path trace into 5 clean paths.">
 <meta property="og:image" content="https://openvector.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -24,14 +24,14 @@
       "@type": "WebPage",
       "@id": "https://openvector.app/image-to-vector/",
       "url": "https://openvector.app/image-to-vector/",
-      "name": "Convert an image to vector free: a complete guide",
+      "name": "How to convert an image to vector for free",
       "isPartOf": {
         "@id": "https://openvector.app/#website"
       },
       "about": {
         "@id": "https://openvector.app/#app"
       },
-      "dateModified": "2026-12-07"
+      "dateModified": "2026-12-21"
     },
     {
       "@type": "BreadcrumbList",
@@ -144,24 +144,46 @@
   <header class="gd-top">
     <div class="wrap">
       <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Convert an image to vector</span></nav>
-      <h1>Convert an image to vector</h1>
-      <p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+      <h1>How to convert an image to vector</h1>
+      <p class="meta">Updated <time datetime="2026-12-21">21 December 2026</time> · Tested with OpenVector 0.2.1</p>
     </div>
   </header>
 
   <div class="gd-body">
     <div class="wrap gd-layout">
       <div class="gd-prose">
-<p>A raster image such as a PNG or JPEG is a grid of colored pixels. A vector image describes the same picture as shapes with curved outlines. Converting an image to vector, also called vectorizing or tracing, means finding those shapes in the pixels and writing them down as paths. The result can be scaled to any size without blur, recolored shape by shape and cut or engraved by machines that follow outlines.</p>
-<p>This guide explains what that conversion can and cannot do, and walks through it with OpenVector, a free and open-source converter that runs in your browser and never uploads the image.</p>
+<p>To convert an image to vector, open it in a tracing tool, tell the tool how many colors the artwork has, check the traced shapes against the original and export an SVG. With <a href="/">OpenVector, a free image to vector converter</a>, that happens in your browser without an account or an upload.</p>
 <p><a class="cta" href="/editor/">Open the editor</a></p>
+<div class="gd-figs">
+<figure><img src="/sample.png" width="240" height="240" alt="A 120 pixel PNG logo with visible pixels" style="image-rendering:pixelated"><figcaption>Before: a 120 by 120 pixel PNG, enlarged so the pixels show.</figcaption></figure>
+<figure><img src="/examples/sample-0.2.1-basic.svg" width="240" height="240" alt="The same logo converted to a vector with smooth edges"><figcaption>After: an SVG with 5 paths, traced with a palette of five colors.</figcaption></figure>
+</div>
+
+<h2 id="step-by-step">Convert an image in six steps</h2>
+<ol>
+<li><b>Open the image.</b> Go to the <a href="/editor/">editor</a> and drop a PNG, JPEG, GIF, BMP or TIFF file onto it. The file stays in the browser tab.</li>
+<li><b>Choose a mode.</b> Fully automatic picks every setting for you. Basic asks three questions. Advanced exposes each processing stage. Start with Fully automatic. If the edges come out rough, use Basic.</li>
+<li><b>Answer the Basic questions.</b> Image type is Photograph, Artwork with blended edges, or Artwork without blending. Input quality is High, Medium or Low. Color mode is Two colors, Fixed palette or Flexible palette. If the image has transparency, a Transparency step asks whether to keep it, fill it with white or fill it with a color you pick.</li>
+<li><b>Review the result.</b> Switch the viewer between Bitmap, Segmentation and Vector, and turn on Paths to see every curve point. Hold B to compare with the original and V to see the vector.</li>
+<li><b>Fix what is wrong.</b> Review offers Edit result for repainting regions, Remove background for hiding shapes, and Hand-pick settings for the advanced controls.</li>
+<li><b>Export.</b> Pick SVG, PDF, EPS, AI, DXF or EMF and a shape layout, then save. You can also render the vector back to PNG, JPEG, BMP or TIFF at a larger scale.</li>
+</ol>
+
+<h2 id="a-worked-example">Automatic or Basic: the same logo twice</h2>
+<p>The logo above looks as if it has five colors, but its soft edges add hundreds of in-between shades. The automatic trace kept some of those shades as shapes of their own. With the palette fixed at five colors, the trace left them out.</p>
+<div class="gd-figs">
+<figure><img src="/examples/sample-0.2.1-automatic.svg" width="240" height="240" alt="Automatic trace of the logo with small ragged slivers along the edges" loading="lazy"><figcaption>Fully automatic: 81 paths, 15,614 bytes. Small slivers follow the edges.</figcaption></figure>
+<figure><img src="/examples/sample-0.2.1-basic.svg" width="240" height="240" alt="Fixed palette trace of the logo with clean edges" loading="lazy"><figcaption>Basic settings, five colors: 5 paths, 1,057 bytes. The edges are clean.</figcaption></figure>
+</div>
+<p>The Basic settings were Artwork with blended edges, High quality and a Fixed palette of five colors. If an automatic trace has rough edges or far more shapes than the artwork needs, count the colors and try these settings. <a href="/how-tracing-works/">How image tracing works</a> explains what each stage does.</p>
 
 <h2 id="what-vectorizing-gives-you">What vectorizing gives you</h2>
+<p>A raster image such as a PNG or JPEG is a grid of colored pixels. A vector image describes the same picture as shapes with curved outlines. Vectorizing, also called tracing, finds those shapes in the pixels and writes them down as paths.</p>
 <ul>
 <li><b>Sharp output at any size.</b> A 120 pixel logo can be printed on a banner, because the curves are recalculated for every size.</li>
 <li><b>Editable shapes.</b> Each color region becomes its own path, so you can change one color or delete one element in Figma, Illustrator or Inkscape.</li>
 <li><b>Machine-readable outlines.</b> Laser cutters, vinyl cutters, plotters and embroidery software work from outlines, not pixels.</li>
-<li><b>Small files for simple art.</b> The five-color sample logo below traces to a 1.3 KB SVG.</li>
+<li><b>Small files for simple art.</b> The sample logo above is a 7.5 KB PNG and a 1.1 KB SVG.</li>
 </ul>
 
 <h2 id="which-images-convert-well">Which images convert well</h2>
@@ -178,24 +200,6 @@
 </div>
 <p>Resolution matters less than people expect. A clean 300 to 1000 pixel image usually traces better than a large but blurry one, because the tracer follows edges, and blur makes edges vague. OpenVector suggests a smaller working size for images above 1.6 megapixels, which speeds up processing without hurting typical logos.</p>
 
-<h2 id="step-by-step">Step by step</h2>
-<ol>
-<li><b>Open the image.</b> Go to the <a href="/editor/">editor</a> and drop a PNG, JPEG, GIF, BMP or TIFF file onto it. The file stays in the browser tab.</li>
-<li><b>Choose a mode.</b> Fully automatic picks every setting for you. Basic asks three questions. Advanced exposes each processing stage. Start with Fully automatic or Basic.</li>
-<li><b>Answer the Basic questions.</b> Image type is Photograph, Artwork with blended edges, or Artwork without blending. Input quality is High, Medium or Low. Color mode is Two colors, Fixed palette or Flexible palette. If the image has transparency, a Transparency step asks whether to keep it, fill it with white or fill it with a color you pick.</li>
-<li><b>Review the result.</b> Switch the viewer between Bitmap, Segmentation and Vector, and turn on Paths to see every curve point. Hold B to compare with the original and V to see the vector.</li>
-<li><b>Fix what is wrong.</b> Review offers Edit result for repainting regions, Remove background for hiding shapes, and Hand-pick settings for the advanced controls.</li>
-<li><b>Export.</b> Pick SVG, PDF, EPS, AI, DXF or EMF and a shape layout, then save. You can also render the vector back to PNG, JPEG, BMP or TIFF at a larger scale.</li>
-</ol>
-
-<h2 id="a-worked-example">A worked example</h2>
-<p>The sample below is a 120 by 120 pixel PNG with five colors. Fully automatic mode classified it as artwork, found the five colors and produced five paths.</p>
-<div class="gd-figs">
-<figure><img src="/sample.png" width="240" height="240" alt="The 120 pixel sample logo as a PNG" style="image-rendering:pixelated"><figcaption>The source PNG, enlarged so the pixels show.</figcaption></figure>
-<figure><img src="/sample.svg" width="240" height="240" alt="The same logo traced to SVG"><figcaption>The traced SVG at the same size. Every edge is a curve, so it stays sharp when enlarged.</figcaption></figure>
-</div>
-<p>The stacked SVG is 1,270 bytes. Its first path is the full background square, and each later path is drawn on top of the previous ones. The same trace exported with cutout shapes is 2,653 bytes, because the shapes underneath get holes where the upper shapes sit. <a href="/how-tracing-works/">How image tracing works</a> follows this example through each stage.</p>
-
 <h2 id="picking-an-output-format">Picking an output format</h2>
 <div class="gd-table-wrap">
 <table>
@@ -211,7 +215,7 @@
 
 <h2 id="common-problems">Common problems</h2>
 <h3>Too many small shapes</h3>
-<p>Lower the color count, choose Low input quality, or raise Minimum pixels per region in the advanced segmentation step. Each of these merges small specks into their neighbors.</p>
+<p>Set a Fixed palette with the number of colors in the artwork, choose Low input quality, or raise Minimum pixels per region in the advanced segmentation step. Each of these merges small specks into their neighbors.</p>
 <h3>Colors are slightly off</h3>
 <p>Choose a Fixed palette and edit the swatches. Each swatch takes exact red, green, blue and alpha values from 0 to 255, and the color dialog can pick a color straight from the source image.</p>
 <h3>Rounded corners that should be sharp</h3>
@@ -249,10 +253,10 @@
         <nav class="gd-toc">
           <h2>On this page</h2>
           <ul>
+          <li><a href="#step-by-step">Convert an image in six steps</a></li>
+          <li><a href="#a-worked-example">Automatic or Basic</a></li>
           <li><a href="#what-vectorizing-gives-you">What vectorizing gives you</a></li>
           <li><a href="#which-images-convert-well">Which images convert well</a></li>
-          <li><a href="#step-by-step">Step by step</a></li>
-          <li><a href="#a-worked-example">A worked example</a></li>
           <li><a href="#picking-an-output-format">Picking an output format</a></li>
           <li><a href="#common-problems">Common problems</a></li>
           <li><a href="#questions">Questions</a></li>

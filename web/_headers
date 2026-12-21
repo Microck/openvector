@@ -20,3 +20,7 @@
 # Example exports are downloads that illustrate the guides, not pages.
 /examples/*
   X-Robots-Tag: noindex
+
+# Raw benchmark data backs the results page. It is not a page to land on from search.
+/benchmark/results/*
+  X-Robots-Tag: noindex

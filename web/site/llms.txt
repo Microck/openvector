@@ -16,7 +16,7 @@ Key facts:
 - [Online editor](https://openvector.app/editor/): convert an image in the browser
 - [Convert PNG to SVG](https://openvector.app/png-to-svg/): steps, which PNGs trace well, transparency, batch and CLI use
 - [Convert JPG to SVG](https://openvector.app/jpg-to-svg/): steps, JPEG compression noise, background removal, batch and CLI use
-- [Convert an image to vector](https://openvector.app/image-to-vector/): what vectorizing does, which images work, settings and formats
+- [How to convert an image to vector](https://openvector.app/image-to-vector/): six steps, automatic and Basic results compared, which images work, formats
 - [How image tracing works](https://openvector.app/how-tracing-works/): classification, palette, segmentation, smoothing and curve fitting on a real logo
 - [Tracing engines vs. LLM SVG models](https://openvector.app/tracing-vs-llm/): why deterministic tracers like OpenVector and Vectorizer.com do a different job from LLM SVG generators like QuiverAI and Unlimited-SVG, with visual demos and when to use each
 - [OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap](https://openvector.app/vectorizer-comparison/): price, privacy, input and output formats, color and centerline tracing, batch use, and which tool fits which job
