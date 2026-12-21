@@ -19,10 +19,11 @@ Key facts:
 - [Convert an image to vector](https://openvector.app/image-to-vector/): what vectorizing does, which images work, settings and formats
 - [How image tracing works](https://openvector.app/how-tracing-works/): classification, palette, segmentation, smoothing and curve fitting on a real logo
 - [Tracing engines vs. LLM SVG models](https://openvector.app/tracing-vs-llm/): why deterministic tracers like OpenVector and Vectorizer.com do a different job from LLM SVG generators like QuiverAI and Unlimited-SVG, with visual demos and when to use each
+- [OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap](https://openvector.app/vectorizer-comparison/): price, privacy, input and output formats, color and centerline tracing, batch use, and which tool fits which job
 - [Vectorize a logo](https://openvector.app/logo-to-vector/): preparing a logo, exact brand colors, manual cleanup, print exports
 - [Image to DXF](https://openvector.app/image-to-dxf/): DXF curve modes, layers per color, scaling for laser cutters and CNC
 - [SVG for cutting machines](https://openvector.app/svg-for-cutting-machines/): cutout layouts, background removal and sizing for Cricut, Silhouette and similar
-- [Vector file formats compared](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, stacked vs cutout layouts
+- [Vector file formats compared](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, how to open each with free software, stacked vs cutout layouts
 - [Command line and Node.js guide](https://openvector.app/command-line/): npm package, vectorize, batch, settings and the Node API
 - [About OpenVector](https://openvector.app/about/): who makes it, privacy, funding and contact
 - [Benchmark results](https://openvector.app/benchmark/): vectorbench scores (mean ΔE00 and SSIM) on 143 public images against Vectorizer.com, Vectorizely, Rustorizer, VTracer, ImageTracer.js and AutoTrace, with the method and per-image scores

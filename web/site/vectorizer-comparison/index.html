@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="arrow" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap · OpenVector</title>
+<meta name="description" content="An honest comparison of three ways to turn an image into a vector: OpenVector, Vectorizer.AI and Inkscape's Trace Bitmap. Price, privacy, formats, editing and which one to pick.">
+<link rel="canonical" href="https://openvector.app/vectorizer-comparison/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenVector">
+<meta property="og:url" content="https://openvector.app/vectorizer-comparison/">
+<meta property="og:title" content="OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap">
+<meta property="og:description" content="An honest comparison of three ways to turn an image into a vector: OpenVector, Vectorizer.AI and Inkscape's Trace Bitmap. Price, privacy, formats, editing and which one to pick.">
+<meta property="og:image" content="https://openvector.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#17181b">
+<!-- Structured data mirrors the visible content below; keep them in sync. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://openvector.app/vectorizer-comparison/",
+      "url": "https://openvector.app/vectorizer-comparison/",
+      "name": "OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap",
+      "isPartOf": {
+        "@id": "https://openvector.app/#website"
+      },
+      "about": {
+        "@id": "https://openvector.app/#app"
+      },
+      "dateModified": "2026-12-21"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "OpenVector",
+          "item": "https://openvector.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://openvector.app/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "OpenVector vs. Vectorizer.AI vs. Inkscape",
+          "item": "https://openvector.app/vectorizer-comparison/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is OpenVector a free alternative to Vectorizer.AI?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. OpenVector is free and open source, with no account, watermark or export limit, and it runs in your browser without uploading the image. Vectorizer.AI lets you preview for free but needs a subscription to download results."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Inkscape Trace Bitmap good enough for logos?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "For one-color logos, silhouettes and line art it works well. For multicolor logos it creates one stacked object per color scan, which takes more cleanup than a tracer built for color artwork."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which tool keeps my image private?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "OpenVector and Inkscape both process the image on your own computer. Vectorizer.AI is an online service, so the image is sent to its servers for processing."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which tool can do centerline tracing?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Inkscape, through its centerline mode based on AutoTrace. OpenVector traces filled outlines only and does not produce single-line centerline paths."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Did the OpenVector benchmark test Vectorizer.AI or Inkscape?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The public benchmark compares OpenVector with Vectorizer.com, Vectorizely, Rustorizer, VTracer, ImageTracer.js and AutoTrace. Vectorizer.AI and Inkscape were not part of it. Potrace, the library behind Inkscape's single-scan modes, was scored on line art only and left out of the rankings because it traces in black and white."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preload" href="/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/guide.css">
+<!-- Google AdSense. Content pages load it too, so the site review sees the guides, not just the landing page. The editor never loads it (see web/README.md). -->
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="">OpenVector</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="/#compare">Editor</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="/benchmark/">Benchmarks</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#cli">CLI</a></div>
+      <div class="nav__item"><a class="nav__link" href="/#faq">Questions</a></div>
+      <div class="nav__item"><a class="nav__link" href="/guides/" aria-current="page">Guides</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link nav__icon" href="https://github.com/Microck/openvector" aria-label="OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="nav__link nav__icon nav__icon--sponsor" href="https://github.com/sponsors/Microck" aria-label="Sponsor OpenVector on GitHub"><svg class="ic ic-svg ic-20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7.655 14.916v-.001h-.002l-.006-.003-.018-.01a22.066 22.066 0 0 1-3.744-2.584C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.044 5.231-3.886 6.818a22.094 22.094 0 0 1-3.433 2.414 7.152 7.152 0 0 1-.31.17l-.018.01-.008.004a.75.75 0 0 1-.69 0Z"/></svg></a>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+<article class="gd">
+  <header class="gd-top">
+    <div class="wrap">
+      <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>OpenVector vs. Vectorizer.AI vs. Inkscape</span></nav>
+      <h1>OpenVector vs. Vectorizer.AI vs. Inkscape Trace Bitmap</h1>
+      <p class="meta">Updated <time datetime="2026-12-21">21 December 2026</time> · Compared with OpenVector 0.2.1</p>
+    </div>
+  </header>
+
+  <div class="gd-body">
+    <div class="wrap gd-layout">
+      <div class="gd-prose">
+<p>Three tools come up most often when someone wants to turn a PNG or JPEG into a vector: OpenVector, Vectorizer.AI and the Trace Bitmap command in Inkscape. They solve the same problem in different ways. One is a free tracer that runs in your browser, one is a paid online service and one is a feature inside a full vector editor. This page compares them on the things that decide which one you should use.</p>
+<p>OpenVector's author wrote this page, so read it with that in mind. Facts about the other two come from their own pages: the <a href="https://vectorizer.ai/pricing">Vectorizer.AI pricing page</a> and the <a href="https://inkscape-manuals.readthedocs.io/en/latest/tracing-an-image.html">Inkscape manual on tracing</a>, both checked on 21 December 2026. Prices and features change, so confirm them there before you decide.</p>
+<p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2 id="at-a-glance">At a glance</h2>
+<div class="gd-table-wrap">
+<table>
+<tr><th></th><th>OpenVector</th><th>Vectorizer.AI</th><th>Inkscape Trace Bitmap</th></tr>
+<tr><td>Price</td><td>Free</td><td>Free preview, $9.99 a month to download from the web app; API plans billed by credits</td><td>Free</td></tr>
+<tr><td>Where it runs</td><td>In the browser as WebAssembly, or as a desktop app and CLI</td><td>On the service's servers</td><td>On your computer, inside Inkscape</td></tr>
+<tr><td>Image uploaded</td><td>No</td><td>Yes</td><td>No</td></tr>
+<tr><td>Source code</td><td>Open source, AGPLv3</td><td>Closed</td><td>Open source, GPL</td></tr>
+<tr><td>Input formats</td><td>PNG, JPEG, GIF, BMP, TIFF</td><td>PNG, JPEG, GIF, BMP, WebP</td><td>Any image Inkscape can import</td></tr>
+<tr><td>Vector output</td><td>SVG, PDF, EPS, AI, DXF, EMF</td><td>SVG, PDF, EPS, DXF</td><td>SVG, plus PDF, EPS, EMF, DXF and others through Save As</td></tr>
+<tr><td>Color tracing</td><td>Automatic palette or exact colors you set</td><td>Automatic full color</td><td>Multiple scans, one stacked object per color or gray level</td></tr>
+<tr><td>Centerline tracing</td><td>No</td><td>Not listed</td><td>Yes</td></tr>
+<tr><td>Batch and automation</td><td>Desktop batch, free CLI and Node.js library</td><td>Paid API</td><td>One image at a time in the dialog</td></tr>
+</table>
+</div>
+
+<h2 id="openvector">OpenVector</h2>
+<p>OpenVector is a raster-to-vector converter built for logos, icons, line art and flat illustrations. The <a href="/editor/">online editor</a> runs the tracing engine in the browser tab, so the image never leaves your device, and there is no account, watermark or export limit. The same Rust engine ships as a desktop app for Windows, macOS and Linux and as the <a href="/command-line/">openvector command line tool and Node.js library</a>.</p>
+<p>Fully automatic mode classifies the image, picks a color count and traces it. When the result needs work, you can fix the palette with exact color values, repaint regions, hide the background and pick each processing stage's settings by hand. Exports come in three shape layouts, stacked, cut out or grouped, which matters for <a href="/svg-for-cutting-machines/">cutting machines</a> and <a href="/image-to-dxf/">laser cutters</a>.</p>
+<p>Where it falls short: it does not read WebP, it does not do centerline tracing for single-stroke engraving or pen plotters, and it is a tracer, not a vector editor, so you finish detailed edits in another program. Photographs trace into thousands of shapes, as with every tracer.</p>
+<p>On quality, the <a href="/benchmark/">public benchmark</a> scores OpenVector against six other converters on 143 images with published method and per-image results. It ranked first on average on the standard set, but it lost on some images, and Vectorizer.AI was not in the test.</p>
+
+<h2 id="vectorizer-ai">Vectorizer.AI</h2>
+<p>Vectorizer.AI is an online service that traces images on its servers and describes its engine as AI-based. You can upload and preview as many images as you like for free, then subscribe to download the results. Its web app plan costs $9.99 a month, and a separate API with credit-based plans serves software that converts images without a person in the loop. It reads PNG, JPEG, GIF, BMP and WebP and exports SVG, PDF, EPS and DXF, plus a cleaned-up PNG.</p>
+<p>It suits people who convert images regularly, want a polished result with little effort and are fine with uploading their artwork and paying a subscription. Its free preview is a fair way to judge it on your own image before paying.</p>
+<p>The trade-offs are the cost and the upload, since it only runs as an online service. If an image is confidential or you only need a few conversions, that matters more than small differences in curve quality.</p>
+
+<h2 id="inkscape">Inkscape Trace Bitmap</h2>
+<p>Inkscape is a free, open-source vector editor for Windows, macOS and Linux. Trace Bitmap, under the Path menu, turns an imported image into paths on the canvas. Its single-scan modes, brightness cutoff, edge detection and color quantization, are built on the Potrace library and produce one path. Autotrace and centerline modes use the AutoTrace library, and centerline tracing reduces strokes to open paths, which is what pen plotters and single-line engraving need. Multiple scans trace several colors or gray levels, each as its own stacked object.</p>
+<p>Its strength is that the trace lands inside a full editor. You can trace, fix nodes, add text and export in one program, and Inkscape saves to many formats.</p>
+<p>Its weak spot is color artwork. The Inkscape manual itself warns that keeping colors creates one object per color and that the pile of objects can be hard to edit. A multicolor logo usually needs more cleanup than in a tracer built around color regions. There is also a learning curve if you only want a quick conversion.</p>
+
+<h2 id="which-to-pick">Which one to pick</h2>
+<div class="gd-table-wrap">
+<table>
+<tr><th>If you</th><th>Use</th></tr>
+<tr><td>Want a free conversion with no upload and no account</td><td>OpenVector</td></tr>
+<tr><td>Need exact brand colors, cutout layouts or DXF for a laser cutter</td><td>OpenVector</td></tr>
+<tr><td>Need to convert folders of images in a script or build step for free</td><td>OpenVector CLI</td></tr>
+<tr><td>Convert images often, do not mind uploading and want a paid service</td><td>Vectorizer.AI</td></tr>
+<tr><td>Need WebP input without converting first</td><td>Vectorizer.AI</td></tr>
+<tr><td>Need single-line centerline paths for a pen plotter or engraving</td><td>Inkscape</td></tr>
+<tr><td>Want to trace and then keep editing in the same program</td><td>Inkscape, or trace with OpenVector and open the SVG in Inkscape</td></tr>
+</table>
+</div>
+<p>These tools also work together. A common route is to trace a color logo in OpenVector, then open the SVG in Inkscape or Illustrator to adjust text and details. See <a href="/logo-to-vector/">vectorize a logo</a> for that workflow and <a href="/tracing-vs-llm/">tracing vs. LLM models</a> for how tracers differ from AI tools that draw a new SVG.</p>
+
+<h2 id="questions">Questions</h2>
+<h3>Is OpenVector a free alternative to Vectorizer.AI?</h3>
+<p>Yes. OpenVector is free and open source, with no account, watermark or export limit, and it runs in your browser without uploading the image. Vectorizer.AI lets you preview for free but needs a subscription to download results.</p>
+<h3>Is Inkscape Trace Bitmap good enough for logos?</h3>
+<p>For one-color logos, silhouettes and line art it works well. For multicolor logos it creates one stacked object per color scan, which takes more cleanup than a tracer built for color artwork.</p>
+<h3>Which tool keeps my image private?</h3>
+<p>OpenVector and Inkscape both process the image on your own computer. Vectorizer.AI is an online service, so the image is sent to its servers for processing.</p>
+<h3>Which tool can do centerline tracing?</h3>
+<p>Inkscape, through its centerline mode based on AutoTrace. OpenVector traces filled outlines only and does not produce single-line centerline paths.</p>
+<h3>Did the OpenVector benchmark test Vectorizer.AI or Inkscape?</h3>
+<p>No. The public benchmark compares OpenVector with Vectorizer.com, Vectorizely, Rustorizer, VTracer, ImageTracer.js and AutoTrace. Vectorizer.AI and Inkscape were not part of it. Potrace, the library behind Inkscape&#x27;s single-scan modes, was scored on line art only and left out of the rankings because it traces in black and white.</p>
+        <nav class="gd-more" aria-label="More guides">
+          <h2>More guides</h2>
+          <div class="gd-more__links">
+          <a href="/image-to-vector/">Convert an image to vector</a>
+          <a href="/benchmark/">Benchmark results</a>
+          <a href="/tracing-vs-llm/">Tracing vs. LLM models</a>
+          <a href="/logo-to-vector/">Vectorize a logo</a>
+          <a href="/vector-formats/">Vector file formats</a>
+          <a href="/png-to-svg/">PNG to SVG</a>
+          <a href="/command-line/">Command line &amp; Node.js</a>
+          <a href="/image-to-dxf/">Image to DXF</a>
+          <a href="/svg-for-cutting-machines/">SVG for cutting machines</a>
+          </div>
+        </nav>
+      </div>
+      <aside class="gd-aside" aria-label="On this page">
+        <nav class="gd-toc">
+          <h2>On this page</h2>
+          <ul>
+          <li><a href="#at-a-glance">At a glance</a></li>
+          <li><a href="#openvector">OpenVector</a></li>
+          <li><a href="#vectorizer-ai">Vectorizer.AI</a></li>
+          <li><a href="#inkscape">Inkscape Trace Bitmap</a></li>
+          <li><a href="#which-to-pick">Which one to pick</a></li>
+          <li><a href="#questions">Questions</a></li>
+          </ul>
+        </nav>
+        <div class="gd-aside__back">
+          <a href="/guides/">All guides</a>
+          <a href="/editor/">Open the editor</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</article>
+
+<!-- AdSense display unit "landing-display", reused below each guide, after the article and away from editor links. -->
+<aside class="ad-slot" aria-label="Advertisement">
+  <div class="wrap">
+    <p class="ad-slot__label">Advertisement</p>
+    <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-1182866151080746" data-ad-slot="1491555265" data-ad-format="auto" data-full-width-responsive="true"></ins>
+    <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+  </div>
+</aside>
+</main>
+
+<footer class="footer closing footer--sun" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Trace your first logo</h2>
+        <p>Free, no account, and the image stays on your device.</p>
+      </div>
+      <a class="btn btn--primary" href="/editor/">Open the editor<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="/"><img src="/favicon.svg" width="24" height="24" alt="" loading="lazy">OpenVector</a>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/#compare">Editor</a></li><li><a href="/#features">Features</a></li><li><a href="/#cli">CLI</a></li><li><a href="/png-to-svg/">PNG to SVG</a></li><li><a href="/jpg-to-svg/">JPG to SVG</a></li><li><a href="/image-to-dxf/">Image to DXF</a></li><li><a href="/logo-to-vector/">Logo to vector</a></li><li><a href="/svg-for-cutting-machines/">SVG for cutting machines</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Download</h3><ul><li><a href="https://github.com/Microck/openvector/releases/latest">Desktop app</a></li><li><a href="https://www.npmjs.com/package/openvector">npm package</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/Microck/openvector">Source code</a></li><li><a href="https://github.com/Microck/openvector/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="/benchmark/">Benchmark</a></li><li><a href="/licenses/">Licenses</a></li><li><a href="/about/">About</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li><li><a href="https://github.com/sponsors/Microck">Sponsor on GitHub</a></li><li><a href="mailto:sponsor@openvector.app?subject=Advertising%20on%20OpenVector">Advertise here</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="/guides/">Guides</a></li><li><a href="/image-to-vector/">Image to vector guide</a></li><li><a href="/how-tracing-works/">How tracing works</a></li><li><a href="/tracing-vs-llm/">Tracing vs. LLM models</a></li><li><a href="/vector-formats/">Vector formats</a></li><li><a href="/command-line/">Command line</a></li><li><a href="/#faq">Questions</a></li><li><a href="mailto:hello@openvector.app">Contact</a></li><li><a href="https://github.com/Microck/openvector/issues">Report a problem</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 OpenVector by Microck. Free and open source under AGPLv3.</span>
+        <span>Product names and logos are trademarks of their owners.</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/motion/motion.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2f1d95923c2648a2b980dc6d376db19f"}'></script>
+</body>
+</html>

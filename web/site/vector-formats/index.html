@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SVG, PDF, EPS, AI, DXF and EMF compared · OpenVector</title>
-<meta name="description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, which programs open it, and how the stacked and cutout layouts differ.">
+<meta name="description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, how to open it with free software, and how the stacked and cutout layouts differ.">
 <link rel="canonical" href="https://openvector.app/vector-formats/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="OpenVector">
 <meta property="og:url" content="https://openvector.app/vector-formats/">
 <meta property="og:title" content="SVG, PDF, EPS, AI, DXF and EMF compared">
-<meta property="og:description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, which programs open it, and how the stacked and cutout layouts differ.">
+<meta property="og:description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, how to open it with free software, and how the stacked and cutout layouts differ.">
 <meta property="og:image" content="https://openvector.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -31,7 +31,7 @@
       "about": {
         "@id": "https://openvector.app/#app"
       },
-      "dateModified": "2026-12-07"
+      "dateModified": "2026-12-21"
     },
     {
       "@type": "BreadcrumbList",
@@ -82,6 +82,14 @@
             "@type": "Answer",
             "text": "Inkscape can import many AI files, but SVG or PDF is the more reliable choice for Inkscape."
           }
+        },
+        {
+          "@type": "Question",
+          "name": "Can OpenVector open an SVG or EPS file?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. OpenVector opens raster images (PNG, JPEG, GIF, BMP and TIFF) and converts them to vector formats. To view or edit an existing vector file, use a browser, a PDF reader or Inkscape."
+          }
         }
       ]
     }
@@ -129,7 +137,7 @@
     <div class="wrap">
       <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Vector file formats compared</span></nav>
       <h1>Vector file formats compared</h1>
-      <p class="meta">Updated <time datetime="2026-12-07">7 December 2026</time> · Tested with OpenVector 0.1.8</p>
+      <p class="meta">Updated <time datetime="2026-12-21">21 December 2026</time> · Tested with OpenVector 0.1.8</p>
     </div>
   </header>
 
@@ -165,6 +173,21 @@
 <h3>EMF</h3>
 <p>Choose EMF to paste a sharp logo into Word, PowerPoint or other Windows programs. EMF records the size of a reference screen: the desktop app uses your display, and the browser editor uses a standard 96 pixels per inch.</p>
 
+<h2 id="how-to-open">How to open a vector file</h2>
+<p>You do not need paid software to view or edit most vector files. These free options cover every format on this page:</p>
+<div class="gd-table-wrap">
+<table>
+<tr><th>Format</th><th>To view it</th><th>To edit it for free</th></tr>
+<tr><td>SVG</td><td>Drag it into any web browser</td><td>Inkscape, or Figma's free plan</td></tr>
+<tr><td>PDF</td><td>Any PDF reader or browser</td><td>Inkscape imports each page as editable shapes</td></tr>
+<tr><td>EPS</td><td>Convert it to PDF first, because many current viewers no longer open EPS</td><td>Inkscape, which needs Ghostscript installed to import EPS</td></tr>
+<tr><td>AI</td><td>Most AI files are saved with PDF compatibility, so a PDF reader often shows them</td><td>Inkscape imports PDF-compatible AI files</td></tr>
+<tr><td>DXF</td><td>LibreCAD or your laser cutter's software</td><td>LibreCAD, or Inkscape for simple 2D drawings</td></tr>
+<tr><td>EMF</td><td>Microsoft Office or LibreOffice on any system</td><td>LibreOffice Draw or Inkscape</td></tr>
+</table>
+</div>
+<p>If a file will not open, check that it really is a vector file. A PNG or JPEG renamed to .svg or .eps still holds only pixels. OpenVector works the other way round: it opens raster images and turns them into these vector formats, so if you only have a PNG or JPEG of your artwork, <a href="/image-to-vector/">convert the image to vector</a> first.</p>
+
 <h2 id="shape-layouts">Shape layouts</h2>
 <p>Every vector format offers three layouts. They decide how the traced regions are written:</p>
 <div class="gd-table-wrap">
@@ -191,6 +214,8 @@
 <p>Stacked shapes overlap, with later shapes drawn on top. Cutout shapes have holes where other shapes sit, so nothing overlaps.</p>
 <h3>Can I open the AI file in Inkscape?</h3>
 <p>Inkscape can import many AI files, but SVG or PDF is the more reliable choice for Inkscape.</p>
+<h3>Can OpenVector open an SVG or EPS file?</h3>
+<p>No. OpenVector opens raster images (PNG, JPEG, GIF, BMP and TIFF) and converts them to vector formats. To view or edit an existing vector file, use a browser, a PDF reader or Inkscape.</p>
         <nav class="gd-more" aria-label="More guides">
           <h2>More guides</h2>
           <div class="gd-more__links">
@@ -211,6 +236,7 @@
           <h2>On this page</h2>
           <ul>
           <li><a href="#the-formats">The formats</a></li>
+          <li><a href="#how-to-open">How to open a vector file</a></li>
           <li><a href="#shape-layouts">Shape layouts</a></li>
           <li><a href="#thin-outline">Thin outline</a></li>
           <li><a href="#bitmap-export">Bitmap export</a></li>
