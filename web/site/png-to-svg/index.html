@@ -27,7 +27,7 @@
       "name": "Convert PNG to SVG free, in your browser",
       "isPartOf": {"@id": "https://openvector.app/#website"},
       "about": {"@id": "https://openvector.app/#app"},
-      "dateModified": "2026-12-07"
+      "dateModified": "2026-12-27"
     },
     {
       "@type": "BreadcrumbList",
@@ -39,10 +39,9 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
-        {"@type": "Question", "name": "Is converting PNG to SVG with OpenVector free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit."}},
-        {"@type": "Question", "name": "Is my PNG uploaded to a server?", "acceptedAnswer": {"@type": "Answer", "text": "No. The tracing engine runs in your browser as WebAssembly, so the PNG and the SVG stay on your device."}},
-        {"@type": "Question", "name": "Does the SVG keep my PNG's transparent background?", "acceptedAnswer": {"@type": "Answer", "text": "When a PNG has transparency, the editor adds a transparency step before the color step, and you can also remove a solid background color so the logo exports with nothing behind it."}},
-        {"@type": "Question", "name": "Can I convert a photo PNG to SVG?", "acceptedAnswer": {"@type": "Answer", "text": "You can, but photographs trace into thousands of small shapes and rarely make a useful vector. Logos, icons, flat illustrations and line art give the best results."}}
+        {"@type": "Question", "name": "Does the SVG keep my PNG's transparent background?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Transparent pixels do not become shapes, so the SVG has no background unless the PNG had one. A solid background color can be removed in the editor."}},
+        {"@type": "Question", "name": "How small can the PNG be?", "acceptedAnswer": {"@type": "Answer", "text": "There is no hard limit. Simple shapes trace well even from small files: the test logo on this page gave a clean SVG from a 64 pixel copy. Thin lines and small text need more pixels, because a detail one or two pixels wide gives the tracer almost nothing to follow."}},
+        {"@type": "Question", "name": "Why is my SVG larger than expected?", "acceptedAnswer": {"@type": "Answer", "text": "Usually because the PNG has more colors than it looks like it has, such as a soft shadow or a gradient. Each extra color adds shapes. Lower the color count in the wizard, or remove the effect from the artwork first."}}
       ]
     }
   ]
@@ -56,7 +55,7 @@
 <link rel="stylesheet" href="/assets/motion/motion.css">
 <link rel="stylesheet" href="/assets/icons/icon.css">
 <link rel="stylesheet" href="/assets/guide.css">
-<!-- Google AdSense. Content pages load it too, so the site review sees the guides, not just the landing page. The editor never loads it (see web/README.md). -->
+<!-- Google AdSense loads only on pages with substantial original content: the home page and the guides. Policy, about and index pages and the editor never load it (see web/README.md). -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -89,46 +88,54 @@
     <div class="wrap">
       <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Convert PNG to SVG</span></nav>
       <h1>Convert PNG to SVG</h1>
-      
+      <p class="meta">Updated <time datetime="2026-12-27">27 December 2026</time> · Tested with OpenVector 0.2.1</p>
     </div>
   </header>
 
   <div class="gd-body">
     <div class="wrap gd-layout">
       <div class="gd-prose">
-<p>OpenVector traces a PNG into an SVG made of real vector paths, so the result stays sharp at any size and opens as editable shapes in Figma, Illustrator or Inkscape. It is a <a href="/">free, open-source image to vector converter</a> that runs in your browser, so the image is never uploaded.</p>
+<p>OpenVector traces a PNG into an SVG made of real vector paths, so the result stays sharp at any size and opens as editable shapes in Figma, Illustrator or Inkscape. The editor runs in your browser and never uploads the image, and it is a <a href="/">free, open-source image to vector converter</a>.</p>
 <p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2 id="why-png-traces-well">Why PNG is the best raster source</h2>
+<p>PNG compression is lossless: the file stores every pixel exactly as it was drawn. A logo saved as PNG has flat colors that really are flat, and its edges change color only where the artwork does. PNG can also store transparency, so a logo can come without any background at all. Both make a tracer's job easier than with a JPG.</p>
+<p>The example below is a test logo drawn as a vector and rendered to a 512 by 512 pixel PNG with a transparent background. The <a href="/jpg-to-svg/">JPG to SVG guide</a> traces the same logo saved as a JPEG.</p>
+<div class="gd-figs">
+<figure><img src="badge.png" width="240" height="240" alt="A round badge logo with a sun, a hill and a wave, as a PNG with a transparent background" loading="lazy"><figcaption>The PNG: 512 by 512 pixels with transparency, 29,525 bytes.</figcaption></figure>
+<figure><img src="badge.svg" width="240" height="240" alt="The same badge traced into an SVG" loading="lazy"><figcaption>The SVG from OpenVector 0.2.1 in automatic mode: 6 paths, 2,141 bytes.</figcaption></figure>
+</div>
+<p>Automatic mode found the five colors of the drawing and used them exactly: the navy ring is <code>#1f4e5a</code> in both files. The SVG is about 14 times smaller than the PNG, and it stays sharp at any size, where the PNG blurs once it is enlarged past 512 pixels.</p>
+
+<h2 id="transparent-pngs">Transparent PNGs</h2>
+<p>When a PNG has transparent pixels, the editor adds a transparency step before it picks colors. Pixels you cannot see do not become a shape, so the SVG keeps the empty background: the example SVG has no background rectangle at all. Soft edges, where the logo fades into transparency over a pixel or two, are treated as part of the edge rather than as extra colors.</p>
+<p>If the logo sits on a solid color instead, you can remove that background color in the editor, and the SVG exports with nothing behind the artwork.</p>
 
 <h2 id="how-to-convert-a-png-to-svg">How to convert a PNG to SVG</h2>
 <ol>
 <li>Open the <a href="/editor/">OpenVector editor</a> and drop your PNG onto it, or use Open.</li>
-<li>Follow the basic wizard. OpenVector looks at the image, finds its main colors and suggests a palette.</li>
-<li>Review the colors. Each color becomes one SVG shape, so a five-color logo traces into five paths.</li>
+<li>Follow the basic wizard. It looks at the image and suggests a palette.</li>
+<li>Review the colors. Each color becomes one SVG shape, so a five-color logo traces into about five paths.</li>
 <li>Check the result in the Paths view, which draws every curve point the trace produced.</li>
 <li>Export as SVG. The same trace can also be saved as PDF, EPS, AI, DXF or EMF.</li>
 </ol>
 
 <h2 id="which-png-files-trace-well">Which PNG files trace well</h2>
-<p>Tracing works best on images with a few flat colors and clear edges: logos, icons, badges, flat illustrations and scanned line art. A clean 500 pixel logo usually gives a cleaner SVG than a blurry 2000 pixel screenshot, because the edges are what the tracer follows.</p>
+<p>Tracing works best on images with a few flat colors and clear edges: logos, icons, badges, flat illustrations and scanned line art. A clean 500 pixel logo usually gives a better SVG than a blurry 2,000 pixel screenshot, because the edges are what the tracer follows. Size matters less than you might expect for simple shapes: the test logo traced into 7 paths from a 64 pixel copy, 7 paths from 128 pixels and 6 from 300 pixels, and all three looked the same when enlarged. Fine details are different. A line or a letter only one or two pixels wide leaves the tracer almost nothing to follow, so logos with small text need a larger copy.</p>
 <p>Photographs are a poor fit. They trace into thousands of small shapes, and the SVG ends up larger and harder to edit than the PNG. Keep photos as PNG or JPEG.</p>
 
-<h2 id="transparent-pngs">Transparent PNGs</h2>
-<p>If your PNG has a transparent background, the editor adds a transparency step before it picks colors. If the logo sits on a solid color instead, you can remove that background color, and the SVG exports with nothing behind the artwork.</p>
-
 <h2 id="converting-many-pngs-at-once">Converting many PNGs at once</h2>
-<p>The <a href="https://github.com/Microck/openvector/releases/latest">desktop app</a> for Windows, macOS and Linux converts a whole batch with the same settings. The same engine is on npm, so you can convert from a terminal or a build step with Node.js 22.19 or later:</p>
-<pre><code>npx openvector vectorize logo.png --output logo.svg
+<p>The <a href="https://github.com/Microck/openvector/releases/latest">desktop app</a> for Windows, macOS and Linux converts a folder of images with the same settings. The command line tool on npm runs the same engine, and this is the command used for the figures above:</p>
+<pre><code>npx openvector vectorize badge.png --output badge.svg
 npx openvector batch icon-a.png icon-b.png --format svg --output-dir vectors</code></pre>
 
 <h2 id="questions">Questions</h2>
-<h3>Is converting PNG to SVG with OpenVector free?</h3>
-<p>Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit.</p>
-<h3>Is my PNG uploaded to a server?</h3>
-<p>No. The tracing engine runs in your browser as WebAssembly, so the PNG and the SVG stay on your device.</p>
 <h3>Does the SVG keep my PNG's transparent background?</h3>
-<p>When a PNG has transparency, the editor adds a transparency step before the color step, and you can also remove a solid background color so the logo exports with nothing behind it.</p>
-<h3>Can I convert a photo PNG to SVG?</h3>
-<p>You can, but photographs trace into thousands of small shapes and rarely make a useful vector. Logos, icons, flat illustrations and line art give the best results.</p>
+<p>Yes. Transparent pixels do not become shapes, so the SVG has no background unless the PNG had one. A solid background color can be removed in the editor.</p>
+<h3>How small can the PNG be?</h3>
+<p>There is no hard limit. Simple shapes trace well even from small files: the test logo on this page gave a clean SVG from a 64 pixel copy. Thin lines and small text need more pixels, because a detail one or two pixels wide gives the tracer almost nothing to follow.</p>
+<h3>Why is my SVG larger than expected?</h3>
+<p>Usually because the PNG has more colors than it looks like it has, such as a soft shadow or a gradient. Each extra color adds shapes. Lower the color count in the wizard, or remove the effect from the artwork first.</p>
 
 <h2 id="related">Related</h2>
 <ul>
@@ -136,8 +143,6 @@ npx openvector batch icon-a.png icon-b.png --format svg --output-dir vectors</co
 <li><a href="/image-to-vector/">Convert an image to vector: the complete guide</a></li>
 <li><a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a></li>
 <li><a href="/vector-formats/">Vector file formats compared</a></li>
-<li><a href="/#features">All OpenVector features</a></li>
-<li><a href="https://github.com/Microck/openvector">Source code on GitHub</a></li>
 </ul>
 <p><a class="cta" href="/editor/">Convert a PNG now</a></p>
         <nav class="gd-more" aria-label="More guides">
@@ -160,9 +165,10 @@ npx openvector batch icon-a.png icon-b.png --format svg --output-dir vectors</co
         <nav class="gd-toc">
           <h2>On this page</h2>
           <ul>
+          <li><a href="#why-png-traces-well">Why PNG traces well</a></li>
+          <li><a href="#transparent-pngs">Transparent PNGs</a></li>
           <li><a href="#how-to-convert-a-png-to-svg">How to convert a PNG to SVG</a></li>
           <li><a href="#which-png-files-trace-well">Which PNG files trace well</a></li>
-          <li><a href="#transparent-pngs">Transparent PNGs</a></li>
           <li><a href="#converting-many-pngs-at-once">Converting many PNGs at once</a></li>
           <li><a href="#questions">Questions</a></li>
           <li><a href="#related">Related</a></li>

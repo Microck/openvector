@@ -27,7 +27,7 @@
       "name": "Convert JPG to SVG vector free, in your browser",
       "isPartOf": {"@id": "https://openvector.app/#website"},
       "about": {"@id": "https://openvector.app/#app"},
-      "dateModified": "2026-12-07"
+      "dateModified": "2026-12-27"
     },
     {
       "@type": "BreadcrumbList",
@@ -39,10 +39,9 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
-        {"@type": "Question", "name": "Is converting JPG to SVG with OpenVector free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit."}},
-        {"@type": "Question", "name": "Is my JPG uploaded to a server?", "acceptedAnswer": {"@type": "Answer", "text": "No. The tracing engine runs in your browser as WebAssembly, so the JPG and the SVG stay on your device."}},
-        {"@type": "Question", "name": "Does JPEG compression ruin the trace?", "acceptedAnswer": {"@type": "Answer", "text": "Not usually. OpenVector groups pixels into a small palette, so the faint off-color pixels that compression leaves around edges join the nearest main color. A very blurry or heavily compressed JPG still gives rougher edges than a clean original."}},
-        {"@type": "Question", "name": "Can I convert a JPG photo to a vector?", "acceptedAnswer": {"@type": "Answer", "text": "You can, but photographs trace into thousands of small shapes and rarely make a useful vector. Logos, icons, flat illustrations and line art give the best results."}}
+        {"@type": "Question", "name": "Does JPEG compression ruin the trace?", "acceptedAnswer": {"@type": "Answer", "text": "Not usually. OpenVector groups pixels into a small palette, so most compression noise joins the nearest main color, and on strongly compressed files it also uses the JPEG's own block data to tell compression from real detail. A very small or blurry JPG still traces with rougher edges than a clean original."}},
+        {"@type": "Question", "name": "Why is there a white box behind my traced logo?", "acceptedAnswer": {"@type": "Answer", "text": "JPEG has no transparency, so the background is part of the image and traces as a shape. Remove the background color in the editor before you export."}},
+        {"@type": "Question", "name": "Is a PNG better than a JPG for tracing?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, when you have both. The same logo traced from a PNG kept its exact colors and gave a smaller SVG, 2,141 bytes against 2,723 bytes from the JPEG."}}
       ]
     }
   ]
@@ -56,7 +55,7 @@
 <link rel="stylesheet" href="/assets/motion/motion.css">
 <link rel="stylesheet" href="/assets/icons/icon.css">
 <link rel="stylesheet" href="/assets/guide.css">
-<!-- Google AdSense. Content pages load it too, so the site review sees the guides, not just the landing page. The editor never loads it (see web/README.md). -->
+<!-- Google AdSense loads only on pages with substantial original content: the home page and the guides. Policy, about and index pages and the editor never load it (see web/README.md). -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1182866151080746" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -89,54 +88,69 @@
     <div class="wrap">
       <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Convert JPG to SVG</span></nav>
       <h1>Convert JPG to SVG</h1>
-      
+      <p class="meta">Updated <time datetime="2026-12-27">27 December 2026</time> · Tested with OpenVector 0.2.1</p>
     </div>
   </header>
 
   <div class="gd-body">
     <div class="wrap gd-layout">
       <div class="gd-prose">
-<p>OpenVector traces a JPG or JPEG image into an SVG made of real vector paths, so a logo or drawing you only have as a JPG becomes sharp at any size and editable in Figma, Illustrator or Inkscape. It is a <a href="/">free, open-source image to vector converter</a> that runs in your browser, so the image is never uploaded.</p>
+<p>OpenVector traces a JPG or JPEG image into an SVG made of real vector paths. A logo or drawing that you only have as a JPG becomes sharp at any size and editable in Figma, Illustrator or Inkscape. The editor runs in your browser, so the image is never uploaded, and it is a <a href="/">free, open-source image to vector converter</a>.</p>
 <p><a class="cta" href="/editor/">Open the editor</a></p>
+
+<h2 id="what-jpeg-does-to-a-logo">What JPEG compression does to a logo</h2>
+<p>JPEG was designed for photographs. It splits the image into 8 by 8 pixel blocks and stores each block as a sum of smooth waves, rounding the finer waves away to save space. On a photo the loss is hard to see. On a logo, where a flat color meets another flat color, the rounding leaves a halo of off-color pixels along every edge and faint block boundaries in flat areas. JPEG also has no transparency, so a logo saved as JPG always sits on a background, usually white.</p>
+<p>To show what that means for tracing, this guide uses one test logo, drawn as a vector, rendered at 512 by 512 pixels and saved as a JPEG at quality 55. The <a href="/png-to-svg/">PNG to SVG guide</a> traces the same logo saved as a PNG, so you can compare the two.</p>
+<div class="gd-figs">
+<figure><img src="badge.jpg" width="240" height="240" alt="A round badge logo with a sun, a hill and a wave, saved as a JPEG" loading="lazy"><figcaption>The JPEG: 512 by 512 pixels, quality 55, 13,193 bytes.</figcaption></figure>
+<figure><img src="badge.svg" width="240" height="240" alt="The same badge traced into an SVG" loading="lazy"><figcaption>The SVG from OpenVector 0.2.1 in automatic mode: 6 paths, 2,723 bytes.</figcaption></figure>
+</div>
+<p>Zoomed in on the tip of the red triangle, the difference is clear. The JPEG shows the ringing that compression leaves around the edges. The traced SVG has one clean edge between each pair of colors, because each color is now a single shape.</p>
+<div class="gd-figs">
+<figure><img src="edge-jpg.png" width="192" height="192" alt="A 4 times enlargement of the JPEG with blotchy pixels along the triangle edge" style="image-rendering:pixelated" loading="lazy"><figcaption>The JPEG, enlarged 4 times. Note the light halo along the edges.</figcaption></figure>
+<figure><img src="edge-svg.png" width="192" height="192" alt="The same area of the traced SVG with clean edges" style="image-rendering:pixelated" loading="lazy"><figcaption>The traced SVG, rendered at 512 pixels and enlarged the same way.</figcaption></figure>
+</div>
+
+<h2 id="how-openvector-handles-jpeg-noise">How OpenVector handles JPEG noise</h2>
+<p>A tracer that follows every pixel turns that halo into hundreds of tiny shapes. OpenVector works with colors instead. It first picks a small palette for the artwork, so most off-color pixels join the nearest main color before any edge is traced. When the JPEG was saved with strong compression, it also keeps the file's own 8 by 8 block data after decoding and uses it to judge which color changes the compression could have caused, so it can keep a flat color flat. That check only runs on JPEG files, because a PNG has no such data.</p>
+<p>On the test logo, automatic mode found all five artwork colors plus the white background. The colors in the SVG come within a few levels of the originals: the orange of the sun traced as <code>#f2b035</code> where the drawing used <code>#f2b134</code>, and the navy ring became a gradient whose two ends, <code>#204e59</code> and <code>#204e58</code>, differ by one level and look flat. The trace from the PNG copy uses the exact original colors, so a PNG is still the better source when you have one.</p>
 
 <h2 id="how-to-convert-a-jpg-to-svg">How to convert a JPG to SVG</h2>
 <ol>
 <li>Open the <a href="/editor/">OpenVector editor</a> and drop your JPG onto it, or use Open.</li>
-<li>Follow the basic wizard. OpenVector looks at the image, finds its main colors and suggests a palette.</li>
-<li>Review the colors. Each color becomes one SVG shape, so keep only the colors the artwork really uses.</li>
-<li>If the logo sits on a white or colored background, remove that background color so the SVG has nothing behind the artwork.</li>
+<li>Follow the basic wizard. It looks at the image and suggests a palette.</li>
+<li>Check the suggested colors against the logo. If you see an extra color that is only a mix of two neighbors, such as a pale band along a dark edge, lower the color count by one.</li>
+<li>Remove the white or colored background, so the SVG has nothing behind the artwork. A JPG cannot store transparency, so this step matters more than with a PNG.</li>
 <li>Export as SVG. The same trace can also be saved as PDF, EPS, AI, DXF or EMF.</li>
 </ol>
 
-<h2 id="jpeg-compression-and-clean-edges">JPEG compression and clean edges</h2>
-<p>JPEG compression leaves faint blocks and off-color pixels around edges, which is why a traced JPG can look rough in tools that follow every pixel. OpenVector first groups the pixels into a small palette, so most of that noise joins the nearest main color and the edges trace as smooth curves. A very blurry or heavily compressed JPG still gives rougher edges than a clean original, so use the largest, least compressed copy you have.</p>
-
-<h2 id="which-jpg-files-trace-well">Which JPG files trace well</h2>
-<p>Tracing works best on logos, icons, badges, flat illustrations, and scanned sketches or line art. Photographs are a poor fit: they trace into thousands of small shapes, and the SVG ends up larger and harder to edit than the JPG.</p>
+<h2 id="get-the-best-jpg">Getting the best result from a JPG</h2>
+<ul>
+<li>Use the largest copy you can find. Each compression artifact is a fixed number of pixels wide, so in a bigger image it is a smaller share of each edge.</li>
+<li>Use the original file, not a screenshot or a copy that was saved again. Every save as JPEG adds another round of rounding.</li>
+<li>If a PNG, PDF or SVG of the same logo exists, start from that instead.</li>
+<li>Photographs are a poor fit for any tracer. They become thousands of small shapes, and the SVG is larger and harder to edit than the JPG.</li>
+</ul>
 
 <h2 id="converting-many-jpgs-at-once">Converting many JPGs at once</h2>
-<p>The <a href="https://github.com/Microck/openvector/releases/latest">desktop app</a> for Windows, macOS and Linux converts a whole batch with the same settings. The same engine is on npm, so you can convert from a terminal or a build step with Node.js 22.19 or later:</p>
+<p>The <a href="https://github.com/Microck/openvector/releases/latest">desktop app</a> for Windows, macOS and Linux converts a folder of images with the same settings. The command line tool on npm runs the same engine. This is the command used for the figures above:</p>
 <pre><code>npx openvector vectorize badge.jpg --output badge.svg
 npx openvector batch scan-1.jpg scan-2.jpg --format svg --output-dir vectors</code></pre>
 
 <h2 id="questions">Questions</h2>
-<h3>Is converting JPG to SVG with OpenVector free?</h3>
-<p>Yes. OpenVector is free and open source under AGPLv3, with no account, watermark or export limit.</p>
-<h3>Is my JPG uploaded to a server?</h3>
-<p>No. The tracing engine runs in your browser as WebAssembly, so the JPG and the SVG stay on your device.</p>
 <h3>Does JPEG compression ruin the trace?</h3>
-<p>Not usually. OpenVector groups pixels into a small palette, so the faint off-color pixels that compression leaves around edges join the nearest main color. A very blurry or heavily compressed JPG still gives rougher edges than a clean original.</p>
-<h3>Can I convert a JPG photo to a vector?</h3>
-<p>You can, but photographs trace into thousands of small shapes and rarely make a useful vector. Logos, icons, flat illustrations and line art give the best results.</p>
+<p>Not usually. OpenVector groups pixels into a small palette, so most compression noise joins the nearest main color, and on strongly compressed files it also uses the JPEG's own block data to tell compression from real detail. A very small or blurry JPG still traces with rougher edges than a clean original.</p>
+<h3>Why is there a white box behind my traced logo?</h3>
+<p>JPEG has no transparency, so the background is part of the image and traces as a shape. Remove the background color in the editor before you export.</p>
+<h3>Is a PNG better than a JPG for tracing?</h3>
+<p>Yes, when you have both. The same logo traced from a PNG kept its exact colors and gave a smaller SVG, 2,141 bytes against 2,723 bytes from the JPEG.</p>
 
 <h2 id="related">Related</h2>
 <ul>
 <li><a href="/png-to-svg/">Convert PNG to SVG</a></li>
-<li><a href="/image-to-vector/">Convert an image to vector: the complete guide</a></li>
-<li><a href="/svg-for-cutting-machines/">SVG for Cricut and other cutting machines</a></li>
+<li><a href="/logo-to-vector/">Vectorize a logo</a></li>
+<li><a href="/how-tracing-works/">How image tracing works</a></li>
 <li><a href="/vector-formats/">Vector file formats compared</a></li>
-<li><a href="/#features">All OpenVector features</a></li>
-<li><a href="https://github.com/Microck/openvector">Source code on GitHub</a></li>
 </ul>
 <p><a class="cta" href="/editor/">Convert a JPG now</a></p>
         <nav class="gd-more" aria-label="More guides">
@@ -159,9 +173,10 @@ npx openvector batch scan-1.jpg scan-2.jpg --format svg --output-dir vectors</co
         <nav class="gd-toc">
           <h2>On this page</h2>
           <ul>
+          <li><a href="#what-jpeg-does-to-a-logo">What JPEG does to a logo</a></li>
+          <li><a href="#how-openvector-handles-jpeg-noise">How OpenVector handles JPEG noise</a></li>
           <li><a href="#how-to-convert-a-jpg-to-svg">How to convert a JPG to SVG</a></li>
-          <li><a href="#jpeg-compression-and-clean-edges">JPEG compression and clean edges</a></li>
-          <li><a href="#which-jpg-files-trace-well">Which JPG files trace well</a></li>
+          <li><a href="#get-the-best-jpg">Getting the best result</a></li>
           <li><a href="#converting-many-jpgs-at-once">Converting many JPGs at once</a></li>
           <li><a href="#questions">Questions</a></li>
           <li><a href="#related">Related</a></li>
