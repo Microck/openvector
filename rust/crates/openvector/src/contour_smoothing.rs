@@ -1,7 +1,7 @@
 //! Port of `src/contour-smoothing.mjs`: the complete multi-phase smoother.
 use crate::contour_corners::puncture_contour_corners;
 use crate::contour_initialization::{create_contour_smoothing_state, initialize_contour_coordinates, initialize_smoothing_neighborhoods, InitializationInput};
-use crate::contours::Geometry;
+use crate::contours::{Geometry, Node};
 use crate::image_measurement::ContourImageModel;
 use crate::smoothing::{optimize, ObjectiveState, SmoothingInput};
 use crate::smoothing_repair::{ContourRepair, RepairView};
@@ -67,6 +67,64 @@ fn flags3(parameters: &Value, key: &str) -> Option<[bool; 3]> {
     Some(out)
 }
 
+/// Whether the pixels along both sides of an outline piece on one grid line show exactly the
+/// two region colors. Then the edge runs on that line, and no pixel holds a part of both.
+fn shows_exact_edge(input: &SmoothContourInput, a: &Node, b: &Node) -> bool {
+    let width = input.width as usize;
+    let vertical = a.x == b.x;
+    if vertical == (a.y == b.y) {
+        return false;
+    }
+    let (fixed, from, to, limit, stride) = if vertical {
+        (a.x, a.y, b.y, input.width, 1)
+    } else {
+        (a.y, a.x, b.x, input.height, width)
+    };
+    if fixed == 0. || fixed == limit as f64 {
+        return false;
+    }
+    (from.min(to) as usize..from.max(to) as usize).all(|along| {
+        let after = if vertical {
+            along * width + fixed as usize
+        } else {
+            fixed as usize * width + along
+        };
+        let before = after - stride;
+        input.indices[before] != input.indices[after]
+            && [before, after].into_iter().all(|pixel| {
+                input.bgra[4 * pixel..4 * pixel + 4]
+                    == input.geometry.regions[input.indices[pixel] as usize].bgra
+            })
+    })
+}
+
+/// Mark the corners that the pixels prove, where smoothing may have rounded them: two exact
+/// edges that meet at a right angle and both run straight for three pixels. The pixels of a slope
+/// or a bend never show that, since one of the two runs at each of their steps is shorter.
+fn mark_exact_corners(geometry: &mut Geometry, input: &SmoothContourInput) {
+    let raw = &input.geometry.nodes;
+    for region in &input.geometry.regions {
+        let cycle = &region.contour;
+        let len = cycle.len();
+        for (i, &corner) in cycle.iter().enumerate() {
+            let at = &raw[corner];
+            // Where the outline is three pixels away, in both directions. Long straight runs
+            // hold fewer nodes than pixels.
+            let [before, after] = [len - 1, 1].map(|step| {
+                (1..=3)
+                    .map(|n| &raw[cycle[(i + n * step) % len]])
+                    .find(|end| (end.x - at.x).abs().max((end.y - at.y).abs()) >= 3.)
+            });
+            let (Some(before), Some(after)) = (before, after) else { continue };
+            if (before.x == at.x) != (after.x == at.x)
+                && [before, after].into_iter().all(|end| shows_exact_edge(input, at, end))
+            {
+                geometry.nodes[corner].kind = 3;
+            }
+        }
+    }
+}
+
 // When corner detection is the last active phase, the optimizer has never
 // seen the new corner constraints. A straight span between detected corners
 // has zero bending cost on its original grid line. If its adjacent pixels
@@ -74,7 +132,6 @@ fn flags3(parameters: &Value, key: &str) -> Option<[bool; 3]> {
 // error. Restore only its normal coordinate; other spans remain free.
 fn preserve_exact_boundaries(geometry: &mut Geometry, input: &SmoothContourInput) {
     let raw = &input.geometry.nodes;
-    let width = input.width as usize;
     for region in &geometry.regions {
         let cycle = &region.contour;
         let Some(first) = cycle.iter().position(|&n| geometry.nodes[n].kind == 3) else {
@@ -94,14 +151,7 @@ fn preserve_exact_boundaries(geometry: &mut Geometry, input: &SmoothContourInput
             if vertical == (a.y == b.y) {
                 continue;
             }
-            let (fixed, from, to, limit, stride) = if vertical {
-                (a.x, a.y, b.y, input.width, 1)
-            } else {
-                (a.y, a.x, b.x, input.height, width)
-            };
-            if fixed == 0. || fixed == limit as f64 {
-                continue;
-            }
+            let fixed = if vertical { a.x } else { a.y };
             let indices = span.map(|i| cycle[i % cycle.len()]);
             if !indices.clone().all(|i| {
                 if vertical {
@@ -112,20 +162,7 @@ fn preserve_exact_boundaries(geometry: &mut Geometry, input: &SmoothContourInput
             }) {
                 continue;
             }
-            let exact = (from.min(to) as usize..from.max(to) as usize).all(|along| {
-                let after = if vertical {
-                    along * width + fixed as usize
-                } else {
-                    fixed as usize * width + along
-                };
-                let before = after - stride;
-                input.indices[before] != input.indices[after]
-                    && [before, after].into_iter().all(|pixel| {
-                        input.bgra[4 * pixel..4 * pixel + 4]
-                            == input.geometry.regions[input.indices[pixel] as usize].bgra
-                    })
-            });
-            if !exact {
+            if !shows_exact_edge(input, a, b) {
                 continue;
             }
             for i in indices {
@@ -259,6 +296,7 @@ pub(crate) fn smooth_with_corner_policy(input: &SmoothContourInput, next_uniform
         cp!(2, progress_counter(preceding_budget), &geometry, &penalty_counts);
     }
     if preserve_corner_edges {
+        mark_exact_corners(&mut geometry, input);
         preserve_exact_boundaries(&mut geometry, input);
     }
     cp!(3, 0, &geometry, &penalty_counts);
@@ -486,5 +524,36 @@ mod observer_state_tests {
         };
         assert_eq!(result.err().as_deref(), Some("cancelled"));
         assert_eq!(seen, 5, "the run must stop at the cancelling event");
+    }
+
+    /// The corners marked on a white shape in a red field of 32 by 32 pixels.
+    fn marked(shape: impl Fn(i64, i64) -> bool) -> Vec<(f64, f64)> {
+        let palette = [0., 0., 1., 1., 1., 1., 1., 1.];
+        let indices: Vec<i64> = (0..32 * 32).map(|i| shape(i % 32, i / 32) as i64).collect();
+        let ink = indices.iter().sum::<i64>();
+        let bgra: Vec<u8> = indices.iter().flat_map(|&i| palette[4 * i as usize..][..4].iter().map(|&v| v as u8 * 255)).collect();
+        let mut geometry = crate::contours::extract_contours(&crate::contours::ContourInput {
+            width: 32., height: 32., indices: &indices, counts: &[32 * 32 - ink, ink],
+            color_indices: &[0, 1], palette: &palette, anti_alias: Some(true),
+        }).unwrap();
+        let raw = geometry.clone();
+        let border = |n: &Node| n.x == 0. || n.y == 0. || n.x == 32. || n.y == 32.;
+        mark_exact_corners(&mut geometry, &SmoothContourInput {
+            width: 32, height: 32, bgra: &bgra, geometry: &raw, indices: &indices, palette: &palette, parameters: &Value::Null,
+        });
+        geometry.nodes.iter().filter(|n| n.kind == 3 && !border(n)).map(|n| (n.x, n.y)).collect()
+    }
+
+    #[test]
+    fn small_steps_are_corners_and_the_pixels_of_curves_are_not() {
+        // A door with a step of four pixels on each side of its top.
+        let door = marked(|x, y| (10..20).contains(&x) && (12..26).contains(&y) && (y >= 16 || (13..17).contains(&x)));
+        assert_eq!(door, [(13., 12.), (17., 12.), (10., 16.), (13., 16.), (17., 16.), (20., 16.), (10., 26.), (20., 26.)]);
+        // Shapes without mixed pixels, so every one of their edges is exact.
+        for radius in 3..14 {
+            let disc = marked(|x, y| (2 * x - 31).pow(2) + (2 * y - 31).pow(2) <= 4 * radius * radius);
+            assert!(disc.is_empty(), "{radius}: {disc:?}");
+        }
+        assert!(marked(|x, y| (4..28).contains(&x) && y > 8 + x / 5 && y < 14 + x / 5).iter().all(|&(x, _)| x == 4. || x == 28.));
     }
 }

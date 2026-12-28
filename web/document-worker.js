@@ -10,7 +10,9 @@ self.onmessage = async ({data: {module, memory, thread, argument, reply}}) => {
     wasi.wasiImport[name] = (...args) => {
       Atomics.store(mailbox, 0, 0);
       self.postMessage({operation: 'wasi', name, args});
-      Atomics.wait(mailbox, 0, 0);
+      // The tab sets the flag before it notifies, so the previous call's late
+      // notify can wake this wait. Only the flag says that this call is done.
+      while (Atomics.load(mailbox, 0) === 0) Atomics.wait(mailbox, 0, 0);
       return Atomics.load(mailbox, 1);
     };
   }

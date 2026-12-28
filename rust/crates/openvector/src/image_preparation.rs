@@ -287,6 +287,28 @@ pub fn prepare_image_pixels(width: usize, height: usize, bgra: &[u8], mode: u32,
     filter_prepared_image(OwnedImage { width, height, bgra: prepared }, mode, amount)
 }
 
+/// Whether most samples differ from their surroundings by more than rounding. A flat color
+/// and a ramp go on evenly in every direction and a drawn edge does along itself, so the
+/// direction with the least bend shows noise only. Rounding alone bends a ramp by one level.
+pub fn is_noisy(image: &OwnedImage) -> bool {
+    let (w, h) = (image.width, image.height);
+    if w < 3 || h < 3 {
+        return false;
+    }
+    let bend = |p: usize, step: usize| {
+        (0..4)
+            .map(|c| {
+                let [before, own, after] = [p - step, p, p + step].map(|q| i32::from(image.bgra[4 * q + c]));
+                (before + after - 2 * own).abs()
+            })
+            .fold(0, i32::max)
+    };
+    let noisy: usize = (1..h - 1)
+        .map(|y| (1..w - 1).filter(|x| [1, w - 1, w, w + 1].iter().all(|&step| bend(y * w + x, step) > 1)).count())
+        .sum();
+    2 * noisy > (w - 2) * (h - 2)
+}
+
 /// Filter an owned, already alpha-prepared source. Document composition
 /// enters here so alpha is never multiplied a second time.
 pub fn filter_prepared_image(prepared: OwnedImage, mode: u32, amount: u32) -> Result<OwnedImage, String> {
@@ -301,4 +323,20 @@ pub fn filter_prepared_image(prepared: OwnedImage, mode: u32, amount: u32) -> Re
         3 => Ok(despeckle_prepared_image(prepared.width, prepared.height, &prepared.bgra)),
         _ => Err(INVALID_MODE.to_string()),
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn only_an_image_with_noise_is_noisy() {
+    let image = |shade: &dyn Fn(usize, usize) -> usize| OwnedImage {
+        width: 40,
+        height: 40,
+        bgra: (0..1600).flat_map(|p| { let v = shade(p % 40, p / 40) as u8; [v, v, v, 255] }).collect(),
+    };
+    // Flat color with a slanted edge, a ramp that rounding makes uneven, and thin lines.
+    assert!(!is_noisy(&image(&|x, y| if 2 * x > y + 20 { 200 } else { 40 })));
+    assert!(!is_noisy(&image(&|x, y| 30 + (7 * x + 3 * y) / 5)));
+    assert!(!is_noisy(&image(&|x, _| if x % 4 == 0 { 0 } else { 255 })));
+    // The same ramp with a few levels of noise.
+    assert!(is_noisy(&image(&|x, y| 30 + (7 * x + 3 * y) / 5 + (40 * y + x).pow(3) % 1009 % 11)));
 }

@@ -323,6 +323,48 @@ fn batch_validation_export_and_source_alpha_replacement() {
     assert_eq!(document.run_batch_image(&controls).unwrap().source_alpha_type,0);
 }
 
+/// Trace a black shape on white, drawn like many renderers do: only four sample rows per pixel.
+fn trace_coarse_shape(size: usize, inside: impl Fn(f64, f64) -> bool) -> Vec<[f64; 8]> {
+    let mut pixels = vec![255; size * size * 4];
+    for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let hits = (0..4 * 16).filter(|s| {
+            let (x, y) = ((s % 16) as f64 + 0.5, (s / 16) as f64 + 0.5);
+            inside((i % size) as f64 + x / 16., (i / size) as f64 + y / 4.)
+        }).count();
+        pixel[..3].fill((255. * (1. - hits as f64 / 64.)).round() as u8);
+    }
+    let mut document = CoreSession::default().create_document();
+    let filename = openvector::image_input::resolve_image_filename("shape.png");
+    document.set_source(size, size, &pixels, false, f64::from(filename.shadow_control)).unwrap();
+    let mut controls = editor_support::clean_startup_profile();
+    controls["extension"] = json!(filename.extension);
+    let result = document.run_automatic(&controls).unwrap();
+    result.state.fitting.unwrap().geometry.cubics.iter().map(|c| c.points).collect()
+}
+
+/// The turn, in degrees, wherever one curve starts where another ends.
+fn turns(curves: &[[f64; 8]]) -> Vec<f64> {
+    let mut turns = Vec::new();
+    for a in curves {
+        for b in curves.iter().filter(|b| b[..2] == a[6..]) {
+            let (u, v) = ([a[6] - a[4], a[7] - a[5]], [b[2] - b[0], b[3] - b[1]]);
+            turns.push((u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).to_degrees().abs());
+        }
+    }
+    turns
+}
+
+#[test]
+fn automatic_traces_a_circle_without_corners_and_keeps_real_ones() {
+    let circle = trace_coarse_shape(64, |x, y| (x - 31.6).hypot(y - 32.3) < 21.4);
+    let circle_turns = turns(&circle);
+    assert!(circle_turns.len() >= 2 && circle_turns.iter().all(|&t| t < 5.), "{circle_turns:?}");
+    // Two circles that overlap meet in two corners of about 74 degrees.
+    let pair = trace_coarse_shape(64, |x, y| (x - 24.).hypot(y - 32.) < 15. || (x - 42.).hypot(y - 32.) < 15.);
+    let corners = turns(&pair).into_iter().filter(|&t| t > 50.).count();
+    assert_eq!(corners, 2, "{:?}", turns(&pair));
+}
+
 #[test]
 fn automatic_preserves_pixel_aligned_edges_between_detected_corners() {
     let mut pixels = vec![255; 16 * 16 * 4];

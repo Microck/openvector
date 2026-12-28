@@ -60,7 +60,6 @@ pub struct Owned {
     pub penalties: Vec<u8>,
     pub borders: Vec<i64>,
     pub near: Vec<i64>,
-    pub direction: Vec<f64>,
     pub parameters: Value,
     pub nearby: Option<Vec<Vec<[usize; 2]>>>,
 }
@@ -78,7 +77,6 @@ impl Owned {
             penalties: fx.get("penaltyCounts").map(|p| p.as_array().unwrap().iter().map(|x| i(x) as u8).collect()).unwrap_or_default(),
             borders: fx.get("borderCounts").map(|b| b.as_array().unwrap().iter().map(i).collect()).unwrap_or_default(),
             near: fx.get("nearBorderNodes").map(|b| b.as_array().unwrap().iter().map(i).collect()).unwrap_or_default(),
-            direction: list("direction"),
             parameters: fx["parameters"].clone(),
             nearby: fx.get("nearbyEdges").map(edges),
         }
@@ -92,8 +90,6 @@ impl Owned {
         s.width = fx.get("width").map_or(f64::NAN, f);
         s.height = fx.get("height").map_or(f64::NAN, f);
         s.near_border_nodes = &self.near;
-        s.direction = &self.direction;
-        s.epsilon = fx.get("epsilon").map_or(f64::NAN, f);
         s.nearby_edges = self.nearby.as_deref();
         s.repair_interval = fx.get("repairInterval").map_or(f64::NAN, f);
         s

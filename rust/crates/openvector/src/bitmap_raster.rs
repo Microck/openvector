@@ -2,6 +2,8 @@
 //! edges to owned premultiplied BGRA with the reference FreeType coverage.
 
 mod gray_raster;
+#[path = "paint-raster.rs"]
+mod paint_raster;
 mod square_stroke;
 
 use crate::contour_fitting::FittedGeometry;
@@ -13,7 +15,7 @@ use crate::vector_output::{
 };
 use std::collections::HashMap;
 use crate::pixel_input::image_size;
-use gray_raster::{Outline, ROTTEN_GLYPH};
+use gray_raster::{Outline, Span, Window, ROTTEN_GLYPH};
 use std::fmt;
 
 /// Rendering failure carrying the reference error message.
@@ -64,6 +66,16 @@ pub struct RasterImage { pub width: i64, pub height: i64, pub bgra: Vec<u8>, pub
 // Exact rounding differs at products such as 239*247 and changes native bytes.
 fn divide255(value: u32) -> u32 { (value + (value >> 8) + 128) >> 8 }
 fn divide255_simd(value: u32) -> u32 { let biased = value + 128; (biased + (biased >> 8)) >> 8 }
+
+fn premultiply(color: [u8; 4]) -> [u32; 4] {
+    let mut result = color.map(u32::from);
+    if color[3] != 255 {
+        for channel in &mut result[..3] {
+            *channel = divide255(*channel * color[3] as u32);
+        }
+    }
+    result
+}
 
 fn mapped_commands(path: &RasterPath, transform: &[f64; 4]) -> Result<Vec<PathCommand>, RasterError> {
     let commands = &path.commands;
@@ -133,17 +145,51 @@ fn path_outline(commands: &[PathCommand]) -> Result<Outline, RasterError> {
 
 /// Each coverage attempt: QPainter has already composed successful bands when
 /// it grows the pool, so every attempt, including partial ones, is composited.
-fn path_coverage(width: i64, height: i64, outline: &Outline, even_odd: bool, pool_size: &mut i32,
-    mut composite: impl FnMut(&[u8])) -> Result<(), RasterError> {
-    let mut pixels = vec![0u8; (width * height) as usize];
+fn path_coverage(
+    width: i64,
+    height: i64,
+    outline: &Outline,
+    even_odd: bool,
+    pool_size: &mut i32,
+    mut composite: impl FnMut(usize, u32),
+) -> Result<(), RasterError> {
+    let mut draw = |spans: &[Span]| {
+        for s in spans {
+            let start = s.y as usize * width as usize + s.x as usize;
+            for pixel in start..start + s.len as usize {
+                composite(pixel, u32::from(s.coverage));
+            }
+        }
+    };
+    let bounds = [width as i32, height as i32];
+    let window = Window { bounds, clip: [0, 0, bounds[0], bounds[1]] };
+    let complete = coverage_spans(window, outline, even_odd, pool_size, &mut draw)?;
+    draw(&complete);
+    Ok(())
+}
+
+fn coverage_spans(
+    window: Window,
+    outline: &Outline,
+    even_odd: bool,
+    pool_size: &mut i32,
+    mut partial: impl FnMut(&[Span]),
+) -> Result<Vec<Span>, RasterError> {
+    let mut spans = Vec::new();
     loop {
-        pixels.fill(0);
-        let status = gray_raster::coverage(width as i32, height as i32, outline, even_odd, &mut pixels, *pool_size);
-        if status != 0 && status != ROTTEN_GLYPH { return fail(format!("Raster coverage failed with status {status}.")); }
-        composite(&pixels);
-        if status == 0 { return Ok(()); }
+        spans.clear();
+        let status = gray_raster::coverage(window, outline, even_odd, &mut spans, *pool_size);
+        if status != 0 && status != ROTTEN_GLYPH {
+            return fail(format!("Raster coverage failed with status {status}."));
+        }
+        if status == 0 {
+            return Ok(spans);
+        }
+        partial(&spans);
         *pool_size *= 2;
-        if *pool_size > 1024 * 1024 { return fail("Raster coverage exceeds the one MiB pool limit."); }
+        if *pool_size > 1024 * 1024 {
+            return fail("Raster coverage exceeds the one MiB pool limit.");
+        }
     }
 }
 
@@ -196,11 +242,6 @@ fn rasterize_painted_paths(input: &RasterInput, paints: &[PathPaint<'_>]) -> Res
     }
     let initial = background.unwrap_or(if has_alpha { [0, 0, 0, 0] } else { [255, 255, 255, 255] });
     if !has_alpha && initial[3] != 255 { return fail("Opaque raster output needs an opaque background."); }
-    let premultiply = |color: [u8; 4]| -> [u32; 4] {
-        let mut result = color.map(u32::from);
-        for channel in &mut result[..3] { *channel = divide255(*channel * color[3] as u32); }
-        result
-    };
     let fill = premultiply(initial).map(|value| value as u8);
     let mut bgra = fill.repeat(pixels);
     // The reference RGB32 blend remains scalar. Its premultiplied ARGB32 blend
@@ -217,49 +258,26 @@ fn rasterize_painted_paths(input: &RasterInput, paints: &[PathPaint<'_>]) -> Res
             path_outline(&commands)?
         };
         let even_odd = !path.stroke && path.fill_rule == FillRule::EvenOdd;
-        match *paint {
-            PathPaint::Solid(color) => {
-                let premultiplied = premultiply(color);
-                let alpha_source = color[3] as u32;
-                path_coverage(width, height, &outline, even_odd, &mut pool_size, |coverage| {
-                    for (pixel, &amount) in coverage.iter().enumerate() {
-                        if amount == 0 { continue; }
-                        let amount = amount as u32;
-                        let alpha = multiply(alpha_source * amount);
-                        let inverse = 255 - alpha;
-                        let target = &mut bgra[pixel * 4..pixel * 4 + 4];
-                        for channel in 0..3 {
-                            target[channel] = (multiply(premultiplied[channel] * amount)
-                                + multiply(target[channel] as u32 * inverse)) as u8;
-                        }
-                        target[3] = (alpha + multiply(target[3] as u32 * inverse)) as u8;
-                    }
-                })?;
+        let solid = match *paint {
+            PathPaint::Solid(c) => Some(premultiply(c)),
+            _ => None,
+        };
+        path_coverage(width, height, &outline, even_odd, &mut pool_size, |pixel, amount| {
+            let color = solid.unwrap_or_else(|| {
+                let px = (pixel % width_usize) as f64 + 0.5;
+                let py = (pixel / width_usize) as f64 + 0.5;
+                let sx = (px - transform[2]) / transform[0];
+                let sy = (py - transform[3]) / transform[1];
+                premultiply(sample_path_paint(paint, sx, sy))
+            });
+            let alpha = multiply(color[3] * amount);
+            let inverse = 255 - alpha;
+            let target = &mut bgra[pixel * 4..pixel * 4 + 4];
+            for channel in 0..3 {
+                target[channel] = (multiply(color[channel] * amount) + multiply(target[channel] as u32 * inverse)) as u8;
             }
-            _ => {
-                path_coverage(width, height, &outline, even_odd, &mut pool_size, |coverage| {
-                    for (pixel, &amount) in coverage.iter().enumerate() {
-                        if amount == 0 { continue; }
-                        let px = (pixel % width_usize) as f64 + 0.5;
-                        let py = (pixel / width_usize) as f64 + 0.5;
-                        let sx = (px - transform[2]) / transform[0];
-                        let sy = (py - transform[3]) / transform[1];
-                        let color = sample_path_paint(paint, sx, sy);
-                        let premultiplied = premultiply(color);
-                        let alpha_source = color[3] as u32;
-                        let amount = amount as u32;
-                        let alpha = multiply(alpha_source * amount);
-                        let inverse = 255 - alpha;
-                        let target = &mut bgra[pixel * 4..pixel * 4 + 4];
-                        for channel in 0..3 {
-                            target[channel] = (multiply(premultiplied[channel] * amount)
-                                + multiply(target[channel] as u32 * inverse)) as u8;
-                        }
-                        target[3] = (alpha + multiply(target[3] as u32 * inverse)) as u8;
-                    }
-                })?;
-            }
-        }
+            target[3] = (alpha + multiply(target[3] as u32 * inverse)) as u8;
+        })?;
     }
     Ok(RasterImage { width, height, bgra, has_alpha })
 }
@@ -326,8 +344,29 @@ pub fn render_bitmap(scene: &BitmapScene) -> Result<RasterImage, RasterError> {
 pub fn render_bitmap_painted(scene: &BitmapScene, paints: Option<&RegionPaints>) -> Result<RasterImage, RasterError> {
     let &BitmapScene { geometry, width, height, scale, has_alpha, hidden_regions } = scene;
     if !scale.is_finite() || scale <= 0.0 { return fail("Bitmap scale must be a positive finite number."); }
-    let options = read_vector_output(&VectorOutputInput { layout: Layout::Cutouts, hidden_regions,
+    let mut options = read_vector_output(&VectorOutputInput { layout: Layout::Stacked, hidden_regions,
         ..VectorOutputInput::new(geometry, width, height) }, "Bitmap").map_err(|error| RasterError(error.0))?;
+    if let Some(shades) = crate::paint_layers::surface(geometry, &options) {
+        let mut raster = shades.render(
+            (width as f64 * scale).round() as i64,
+            (height as f64 * scale).round() as i64,
+            scale,
+            [0.; 2],
+        )?;
+        if raster.has_alpha && !has_alpha {
+            // Opaque bitmap destinations start on white paper.
+            for pixel in raster.bgra.as_chunks_mut::<4>().0 {
+                let white = 255 - pixel[3];
+                for c in &mut pixel[..3] {
+                    *c += white;
+                }
+                pixel[3] = 255;
+            }
+        }
+        raster.has_alpha = has_alpha;
+        return Ok(raster);
+    }
+    options.shape_mode = 1;
     let mut collector = FillCollector { paints, fills: Vec::new() };
     let Ok(()) = walk_vector_output(geometry, &options, &mut collector);
     // The native scene preallocates cubic slots, then appends every line in

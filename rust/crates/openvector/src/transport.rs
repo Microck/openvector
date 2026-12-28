@@ -262,10 +262,6 @@ impl Transport {
         s
     }
     pub(crate) fn energy(&mut self, xy: &[f64]) -> f64 {
-        self.evaluate::<true>(xy)
-    }
-
-    pub(crate) fn evaluate<const CACHE_DERIVATIVES: bool>(&mut self, xy: &[f64]) -> f64 {
         self.change.fill([0.; 4]);
         for face in &mut self.faces {
             let e = &self.edges[face.edge];
@@ -295,7 +291,7 @@ impl Transport {
                 [span * (1. - m), span * m]
             };
             let pos = weight[0] * a + weight[1] * b + span * rotation;
-            if CACHE_DERIVATIVES && a * b < 0. {
+            if a * b < 0. {
                 let q = rotation * (if a > b { 1. } else { -1. }) / (a - b).powi(2);
                 weight[0] -= q * b;
                 weight[1] += q * a;
@@ -309,9 +305,6 @@ impl Transport {
                     for c in 0..4 {
                         self.change[px][c] += area * face.jump[c];
                     }
-                }
-                if !CACHE_DERIVATIVES {
-                    continue;
                 }
                 for k in 0..2 {
                     let grad: Point = std::array::from_fn(|i| {
@@ -400,7 +393,7 @@ mod tests {
         let xy = [0.25, 0., 0.25, 1.];
         let energy = t.energy(&xy);
         for probe in [[0., 0., 0., 1.], [-0.25, 0.125, 0.5, 1.], xy] {
-            assert_eq!(t.evaluate::<false>(&probe).to_bits(), t.energy(&probe).to_bits());
+            t.energy(&probe);
         }
         assert_eq!(t.motion(0), [0.; 4]);
         assert_eq!(t.motion(1), [0.25; 4]);
