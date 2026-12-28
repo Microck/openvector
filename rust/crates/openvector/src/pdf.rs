@@ -309,7 +309,6 @@ impl SurfaceWriter<'_> {
                         write!(mask, "1 g {}f* ", rings_path(std::slice::from_ref(ring))).unwrap();
                     }
                     let paint = self.gradient(g, &page, bounds);
-                    let paint = self.group(&paint, bounds);
                     self.masked(&paint, &mask, bounds)
                 }
             };
