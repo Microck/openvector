@@ -17,7 +17,7 @@ use crate::fitting::FitNode;
 use crate::paint_layers::PaintSupport;
 use num_bigint::BigInt;
 use num_traits::{Signed, Zero};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 /// Validation or output failure carrying the reference error message.
@@ -219,9 +219,64 @@ pub trait VectorWriter {
     fn reuse_backing(&mut self, _region: usize, _color: &[u8; 4]) -> Result<bool, Self::Error> { Ok(false) }
     fn begin_cutout_backing(&mut self, bgra: &[u8; 4]) -> Result<(), Self::Error> { self.begin_shape(bgra, false) }
     fn end_shape(&mut self, bgra: &[u8; 4], has_holes: bool) -> Result<(), Self::Error>;
+    /// Two antialiased neighbors leave a thin line of the background between
+    /// them. A writer that cannot add their coverage can ask for each seam as
+    /// an open path to stroke, before the fills of its paint level.
+    fn hides_seams(&self) -> bool { false }
+    /// The next closed paths outline all opaque paint. Seams stay inside them
+    /// until `release_seams`, so no stroke shows on a transparent background.
+    fn confine_seams(&mut self) -> Result<(), Self::Error> { Ok(()) }
+    fn begin_confined(&mut self) -> Result<(), Self::Error> { Ok(()) }
+    fn release_seams(&mut self) -> Result<(), Self::Error> { Ok(()) }
+    fn end_seam(&mut self) -> Result<(), Self::Error> { Ok(()) }
     fn line(&mut self, start: &FitNode, end: &FitNode, start_kind: u8) -> Result<(), Self::Error>;
     /// Oriented points, start kind, then the native direction flag.
     fn cubic(&mut self, points: &[f64; 8], start_kind: u8, backwards: bool) -> Result<(), Self::Error>;
+}
+
+/// Neighbors can both list the edge between them.
+fn edge_key(edge: &[i64; 7]) -> [i64; 3] {
+    if edge[1] == 0 { [-1, edge[3].min(edge[4]), edge[3].max(edge[4])] } else { [edge[0], 0, 0] }
+}
+
+/// Closed loops of `(region, edge, reversed, start kind)` around all opaque
+/// paint, or nothing when it fills the page.
+fn opaque_silhouette(geometry: &FittedGeometry, options: &VectorOutputOptions, opaque: impl Fn(usize) -> bool)
+    -> Vec<(usize, usize, bool, u8)> {
+    let FittedGeometry { regions, nodes, .. } = geometry;
+    let size = [f64::from(options.width), f64::from(options.height)];
+    let on_side = |edge: &[i64; 7]| {
+        let [a, b] = [edge[3], edge[4]].map(|n| [nodes[n as usize].x, nodes[n as usize].y]);
+        (0..2).any(|axis| a[axis] == b[axis] && (a[axis] == 0. || a[axis] == size[axis]))
+    };
+    let mut leaving: BTreeMap<i64, Vec<(usize, usize, bool)>> = BTreeMap::new();
+    let mut seen = HashSet::new();
+    let mut open = false;
+    for (id, face) in regions.iter().enumerate() {
+        for (index, edge) in face.edges.iter().enumerate() {
+            let other = usize::try_from(edge[2]).ok();
+            // Keep the paint on the same side of every edge.
+            let reversed = !opaque(id);
+            if reversed == other.is_some_and(&opaque) && seen.insert(edge_key(edge)) {
+                open |= other.is_some() || !on_side(edge);
+                leaving.entry(edge[if reversed { 4 } else { 3 }]).or_default().push((id, index, reversed));
+            }
+        }
+    }
+    let mut loops = Vec::new();
+    if !open { return loops; }
+    while let Some(mut entry) = leaving.first_entry() {
+        let mut next = entry.get_mut().pop();
+        let mut kind = START_OUTER;
+        while let Some((id, index, reversed)) = next {
+            loops.push((id, index, reversed, kind));
+            kind = START_CONTINUE;
+            let end = regions[id].edges[index][if reversed { 3 } else { 4 }];
+            next = leaving.get_mut(&end).and_then(Vec::pop);
+        }
+        leaving.retain(|_, edges| !edges.is_empty());
+    }
+    loops
 }
 
 /// Walk native exporter order without moving shared geometry. Start kinds are
@@ -338,7 +393,7 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
     }
     let mut depth = vec![0usize; if layered { regions.len() } else { 0 }];
     let mut supports = vec![None; depth.len()];
-    for layer in active_layers {
+    for layer in &active_layers {
         supports[layer.region] = Some(&layer.support);
         for &front in &layer.covers {
             depth[front] = depth[front].max(depth[layer.region] + 1);
@@ -346,8 +401,50 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
     }
     let mut order: Vec<_> = (0..depth.len()).collect();
     order.sort_by_key(|&id| depth[id]);
+    let solid = |id: usize| regions[id].bgra[3] >= crate::svg::OPAQUE_ALPHA
+        && is_output_region_visible(options.hidden_size, &options.hidden_words, id);
+    // An edge belongs to the region painted first: the later fill then blends
+    // with exactly that color. Opaque paint must cover both sides of the stroke.
+    let mut seams = vec![Vec::new(); if layered && writer.hides_seams() { regions.len() } else { 0 }];
+    if !seams.is_empty() {
+        let mut position = vec![0; regions.len()];
+        for (row, &id) in order.iter().enumerate() { position[id] = row; }
+        let stacked: HashSet<_> = active_layers.iter().flat_map(|layer| layer.covers.iter().map(|&front| (layer.region, front))).collect();
+        let mut seen = HashSet::new();
+        for (id, face) in regions.iter().enumerate().filter(|&(id, _)| solid(id)) {
+            for (index, edge) in face.edges.iter().enumerate() {
+                let Some(other) = usize::try_from(edge[2]).ok().filter(|&other| solid(other)) else { continue };
+                let [first, last] = if position[id] < position[other] { [id, other] } else { [other, id] };
+                // Neighbors may both list the edge between them.
+                if !stacked.contains(&(first, last)) && seen.insert(edge_key(edge)) { seams[first].push((id, index)); }
+            }
+        }
+    }
+    let silhouette = if seams.iter().all(Vec::is_empty) { Vec::new() } else { opaque_silhouette(geometry, options, solid) };
+    let draw_seams = |writer: &mut W, level: usize| -> Result<(), W::Error> {
+        let painters: Vec<_> = order.iter().filter(|&&id| !seams.is_empty() && depth[id] == level && !seams[id].is_empty()).collect();
+        let confined = !painters.is_empty() && !silhouette.is_empty();
+        if confined {
+            writer.confine_seams()?;
+            for &(id, index, reversed, kind) in &silhouette { emit_edge(writer, id, &regions[id].edges[index], reversed, kind)?; }
+            writer.begin_confined()?;
+        }
+        for &id in painters {
+            writer.begin_region(id, &regions[id].bgra, false)?;
+            let mut previous = None;
+            for &(side, index) in &seams[id] {
+                let kind = if previous == Some((side, index)) { START_CONTINUE } else { START_OUTER };
+                emit_edge(writer, side, &regions[side].edges[index], false, kind)?;
+                previous = Some((side, index + 1));
+            }
+            writer.end_seam()?;
+        }
+        if confined { writer.release_seams()?; }
+        Ok(())
+    };
     let mut level = 0;
     writer.begin_paints()?;
+    draw_seams(writer, level)?;
     for row in 0..regions.len() {
         if row & 3 == 0 {
             let phase = (row as f64 * 50.0 / regions.len() as f64 + 0.5).trunc() as i32;
@@ -361,6 +458,7 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
         if layered && depth[region] != level {
             writer.next_paint_level()?;
             level = depth[region];
+            draw_seams(writer, level)?;
         }
         let shape = &regions[region];
         if !writer.accept_color(&shape.bgra) { continue; }

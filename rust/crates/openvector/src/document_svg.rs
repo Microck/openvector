@@ -220,10 +220,7 @@ impl Writer<'_> {
 
     fn shades(&mut self, shades: &[crate::paint_layers::Shade], seq: &mut usize) -> Result<(), VectorOutputError> {
         use crate::{paint_layers::ShadePaint, region_gradient::svg_number};
-        for run in shades.chunk_by(|a, b| {
-            matches!((&a.paint, &b.paint), (ShadePaint::Solid(p), ShadePaint::Solid(q))
-                if p[3] < 255 && q[3] < 255 && p[..3] == q[..3])
-        }) {
+        for run in shades.chunk_by(|a, b| a.same_pigment(b)) {
             let s = &run[0];
             let i = *seq;
             *seq += 1;

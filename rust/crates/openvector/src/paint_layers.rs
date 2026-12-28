@@ -63,6 +63,11 @@ impl Shade {
     fn gradient(rings: Vec<Ring>, gradient: Gradient) -> Self {
         Self { rings, paint: ShadePaint::Gradient(gradient) }
     }
+    /// Translucent layers of one color. Only their transmittances multiply.
+    pub(crate) fn same_pigment(&self, next: &Self) -> bool {
+        matches!((&self.paint, &next.paint), (ShadePaint::Solid(p), ShadePaint::Solid(q))
+            if p[3] < 255 && q[3] < 255 && p[..3] == q[..3])
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
