@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SVG, PDF, EPS, AI, DXF and EMF compared · OpenVector</title>
-<meta name="description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, how to open it with free software, and how the stacked and cutout layouts differ.">
+<title>Vector file formats and extensions: SVG, PDF, EPS, AI, DXF, EMF · OpenVector</title>
+<meta name="description" content="The common vector file formats and their extensions compared: SVG, PDF, EPS, AI, DXF and EMF. What each one is for, how to open it for free, and how to tell a vector file from a raster one.">
 <link rel="canonical" href="https://openvector.app/vector-formats/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="OpenVector">
 <meta property="og:url" content="https://openvector.app/vector-formats/">
-<meta property="og:title" content="SVG, PDF, EPS, AI, DXF and EMF compared">
-<meta property="og:description" content="Which vector format to export: SVG, PDF, EPS, AI, DXF or EMF. What each one is for, how to open it with free software, and how the stacked and cutout layouts differ.">
+<meta property="og:title" content="Vector file formats and extensions compared">
+<meta property="og:description" content="The common vector file formats and their extensions compared: SVG, PDF, EPS, AI, DXF and EMF. What each one is for, how to open it for free, and how to tell a vector file from a raster one.">
 <meta property="og:image" content="https://openvector.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -24,14 +24,14 @@
       "@type": "WebPage",
       "@id": "https://openvector.app/vector-formats/",
       "url": "https://openvector.app/vector-formats/",
-      "name": "SVG, PDF, EPS, AI, DXF and EMF compared",
+      "name": "Vector file formats and extensions compared",
       "isPartOf": {
         "@id": "https://openvector.app/#website"
       },
       "about": {
         "@id": "https://openvector.app/#app"
       },
-      "dateModified": "2026-12-21"
+      "dateModified": "2026-12-28"
     },
     {
       "@type": "BreadcrumbList",
@@ -51,7 +51,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "Vector file formats compared",
+          "name": "Vector file formats and extensions",
           "item": "https://openvector.app/vector-formats/"
         }
       ]
@@ -65,6 +65,22 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "SVG for the web and design tools, PDF or EPS for print, DXF for laser cutters and CAD, EMF for Microsoft Office."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which file extensions are vector files?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The common vector extensions are .svg, .svgz, .pdf, .eps, .ai, .dxf, .emf, .wmf and .cdr. PNG, JPG, GIF, BMP, TIFF and WebP files are raster images made of pixels."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is a PDF a vector file?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A PDF can hold vector shapes, raster images or both. A PDF exported from a vector program keeps sharp shapes at any zoom, but a scanned page saved as PDF is only a picture made of pixels."
           }
         },
         {
@@ -135,26 +151,26 @@
 <article class="gd">
   <header class="gd-top">
     <div class="wrap">
-      <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Vector file formats compared</span></nav>
-      <h1>Vector file formats compared</h1>
-      <p class="meta">Updated <time datetime="2026-12-21">21 December 2026</time> · Tested with OpenVector 0.1.8</p>
+      <nav class="gd-crumb" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span aria-hidden="true">/</span><span>Vector file formats and extensions</span></nav>
+      <h1>Vector file formats and extensions</h1>
+      <p class="meta">Updated <time datetime="2026-12-28">28 December 2026</time> · Tested with OpenVector 0.2.1</p>
     </div>
   </header>
 
   <div class="gd-body">
     <div class="wrap gd-layout">
       <div class="gd-prose">
-<p>OpenVector exports a trace to six vector formats and four bitmap formats. They all hold the same shapes, but different programs and machines expect different files. This page explains the choices, using real exports of the 120 pixel sample logo to show the differences.</p>
+<p>OpenVector exports a trace to six vector formats and four bitmap formats. They all hold the same shapes, but different programs and machines expect different files. This page explains the choices and the file extensions you will meet, using real exports of the 120 pixel sample logo traced with five fixed colors.</p>
 
 <h2 id="the-formats">The formats</h2>
 <div class="gd-table-wrap">
 <table>
 <tr><th>Format</th><th>What it is</th><th>Opens in</th><th>Sample size</th></tr>
-<tr><td>SVG</td><td>The web's vector format, plain XML text</td><td>Browsers, Figma, Inkscape, Illustrator, Affinity, cutting machine software</td><td>1.3 to 2.8 KB</td></tr>
-<tr><td>PDF</td><td>Page description format used for print</td><td>Every PDF reader, Illustrator, Inkscape, print workflows</td><td>2.4 KB</td></tr>
-<tr><td>EPS</td><td>Encapsulated PostScript, the classic print exchange format</td><td>Illustrator, CorelDRAW, print shops, older layout software</td><td>2.1 KB</td></tr>
-<tr><td>AI</td><td>Adobe Illustrator file</td><td>Illustrator, and programs that import AI</td><td>3.4 KB</td></tr>
-<tr><td>DXF</td><td>Drawing exchange format for CAD</td><td>CAD programs, laser cutter and CNC software, plotters</td><td>30 to 225 KB</td></tr>
+<tr><td>SVG</td><td>The web's vector format, plain XML text</td><td>Browsers, Figma, Inkscape, Illustrator, Affinity, cutting machine software</td><td>1.1 to 1.5 KB</td></tr>
+<tr><td>PDF</td><td>Page description format used for print</td><td>Every PDF reader, Illustrator, Inkscape, print workflows</td><td>2.2 KB</td></tr>
+<tr><td>EPS</td><td>Encapsulated PostScript, the classic print exchange format</td><td>Illustrator, CorelDRAW, print shops, older layout software</td><td>1.8 KB</td></tr>
+<tr><td>AI</td><td>Adobe Illustrator file</td><td>Illustrator, and programs that import AI</td><td>3.1 KB</td></tr>
+<tr><td>DXF</td><td>Drawing exchange format for CAD</td><td>CAD programs, laser cutter and CNC software, plotters</td><td>27 to 102 KB</td></tr>
 <tr><td>EMF</td><td>Windows enhanced metafile</td><td>Microsoft Office, Windows applications</td><td>varies</td></tr>
 </table>
 </div>
@@ -167,11 +183,29 @@
 <h3>EPS</h3>
 <p>Some print shops and older workflows still ask for EPS. Turn on Compact EPS for a smaller file. EPS files include their creation time, so two exports of the same trace are not byte-identical.</p>
 <h3>AI</h3>
-<p>Choose AI when someone specifically asks for an Illustrator file. Illustrator also opens SVG and PDF, so AI is rarely the only option.</p>
+<p>Choose AI when someone specifically asks for an Illustrator file. Illustrator also opens SVG and PDF, so AI is rarely the only option. OpenVector writes the older PostScript kind of AI file rather than the PDF-compatible kind that current Illustrator saves, so a PDF reader will not show it.</p>
 <h3>DXF</h3>
-<p>Choose DXF for laser cutters, CNC machines and CAD. It adds a curve mode: splines, sparse lines or dense lines. See <a href="/image-to-dxf/">image to DXF</a> for the modes and for scaling.</p>
+<p>Choose DXF for laser cutters, CNC machines and CAD. It adds a curve mode: splines, sparse lines or dense lines, which is the default. Splines give the smallest file. See <a href="/image-to-dxf/">image to DXF</a> for the modes and for scaling.</p>
 <h3>EMF</h3>
 <p>Choose EMF to paste a sharp logo into Word, PowerPoint or other Windows programs. EMF records the size of a reference screen: the desktop app uses your display, and the browser editor uses a standard 96 pixels per inch.</p>
+
+<h2 id="file-extensions">Vector file extensions</h2>
+<p>The extension at the end of a file name usually tells you the format. These are the vector extensions you are most likely to meet. OpenVector writes the first six kinds; the last three come from other programs.</p>
+<div class="gd-table-wrap">
+<table>
+<tr><th>Extension</th><th>Format</th><th>Media type</th><th>Written by OpenVector</th></tr>
+<tr><td>.svg</td><td>Scalable Vector Graphics</td><td>image/svg+xml</td><td>Yes</td></tr>
+<tr><td>.pdf</td><td>Portable Document Format</td><td>application/pdf</td><td>Yes</td></tr>
+<tr><td>.eps</td><td>Encapsulated PostScript</td><td>application/postscript</td><td>Yes</td></tr>
+<tr><td>.ai</td><td>Adobe Illustrator</td><td>application/postscript, or application/pdf for PDF-compatible files</td><td>Yes</td></tr>
+<tr><td>.dxf</td><td>Drawing Exchange Format (AutoCAD)</td><td>image/vnd.dxf</td><td>Yes</td></tr>
+<tr><td>.emf</td><td>Enhanced Metafile (Windows)</td><td>image/emf</td><td>Yes</td></tr>
+<tr><td>.svgz</td><td>SVG compressed with gzip</td><td>image/svg+xml</td><td>No</td></tr>
+<tr><td>.wmf</td><td>Windows Metafile, the older form of EMF</td><td>image/wmf</td><td>No</td></tr>
+<tr><td>.cdr</td><td>CorelDRAW drawing</td><td>none registered</td><td>No</td></tr>
+</table>
+</div>
+<p>Files ending in .png, .jpg or .jpeg, .gif, .bmp, .tif or .tiff and .webp are raster images. They store a grid of pixels, so they blur or turn blocky when you enlarge them. A vector file stores shapes as points and curves, so it stays sharp at any size. Some formats can hold both kinds: a PDF, EPS or SVG can wrap a pixel image without tracing it, which is why a file with a vector extension can still look blurry.</p>
 
 <h2 id="how-to-open">How to open a vector file</h2>
 <p>You do not need paid software to view or edit most vector files. These free options cover every format on this page:</p>
@@ -193,16 +227,16 @@
 <div class="gd-table-wrap">
 <table>
 <tr><th>Layout</th><th>How shapes are written</th><th>Sample SVG</th></tr>
-<tr><td>Stacked</td><td>Each region is a whole shape. Later shapes are drawn over earlier ones, so shapes overlap.</td><td>5 paths, 1,270 bytes</td></tr>
-<tr><td>Cut out</td><td>Each region has holes where other regions sit. Nothing overlaps.</td><td>8 paths, 2,653 bytes</td></tr>
-<tr><td>Grouped cutouts</td><td>Like Cut out, with the shapes of each color grouped together. The command line tool uses this layout by default.</td><td>8 paths in 5 groups, 2,783 bytes</td></tr>
+<tr><td>Stacked</td><td>Each region is a whole shape. Later shapes are drawn over earlier ones, so shapes overlap.</td><td>5 paths, 1,057 bytes</td></tr>
+<tr><td>Cut out</td><td>Each region has holes where other regions sit. Nothing overlaps.</td><td>5 paths and a backing rectangle, 1,435 bytes</td></tr>
+<tr><td>Grouped cutouts</td><td>Like Cut out, with the shapes of each color grouped together.</td><td>5 paths in 5 groups, 1,545 bytes</td></tr>
 </table>
 </div>
-<p>Download the sample exports to compare them yourself: <a href="/examples/sample-stacked.svg">stacked SVG</a>, <a href="/examples/sample-cutouts.svg">cutout SVG</a>, <a href="/examples/sample-grouped-cutouts.svg">grouped cutouts SVG</a> and <a href="/examples/sample-splines.dxf">spline DXF</a>. They were made from <a href="/sample.png">this PNG</a> with OpenVector 0.1.8 in fully automatic mode.</p>
+<p>Download the sample exports to compare them yourself: <a href="/examples/sample-0.2.1-basic.svg">stacked SVG</a>, <a href="/examples/sample-0.2.1-cutouts.svg">cutout SVG</a>, <a href="/examples/sample-0.2.1-grouped-cutouts.svg">grouped cutouts SVG</a> and <a href="/examples/sample-0.2.1-splines.dxf">spline DXF</a>. They were made from <a href="/sample.png">this PNG</a> with OpenVector 0.2.1, using basic settings for blended artwork at high quality with five fixed colors. The command line tool uses Stacked unless you pass <code>--layout cutouts</code> or <code>--layout grouped-cutouts</code>.</p>
 <p>Stacked gives the smallest file and is easiest to edit by hand. Cutouts suit cutting machines, layered materials and any case where hidden parts should not exist. Grouped cutouts makes recoloring easy, because all shapes of one color move together.</p>
 
 <h2 id="thin-outline">Thin outline</h2>
-<p>Thin outline adds a very thin stroke in each shape's own color. Some renderers leave faint gaps between touching shapes because of anti-aliasing, and the stroke covers them. With Thin outline on, cutout exports also leave out the backing shapes that otherwise hide those gaps, so the sample has exactly one path per color. DXF ignores this option.</p>
+<p>Thin outline adds a very thin stroke in each shape's own color. Some renderers leave faint gaps between touching shapes because of anti-aliasing, and the stroke covers them. Without it, a cutout SVG hides those gaps another way: it puts one rectangle behind the shapes and draws them with additive blending. With Thin outline on, the export leaves out that rectangle, so the cutout sample holds exactly one path per color and nothing else. DXF ignores this option.</p>
 
 <h2 id="bitmap-export">Bitmap export</h2>
 <p>You can also render the vector result back to PNG, JPEG, BMP or TIFF. This draws new pixels from the curves, so a 120 pixel logo exported at 8x becomes a sharp 960 pixel image rather than a blurry enlargement. PNG keeps transparency. The other formats need a background, so the editor asks you to confirm flattening.</p>
@@ -210,6 +244,10 @@
 <h2 id="questions">Questions</h2>
 <h3>Which vector format is best?</h3>
 <p>SVG for the web and design tools, PDF or EPS for print, DXF for laser cutters and CAD, EMF for Microsoft Office.</p>
+<h3>Which file extensions are vector files?</h3>
+<p>The common vector extensions are .svg, .svgz, .pdf, .eps, .ai, .dxf, .emf, .wmf and .cdr. PNG, JPG, GIF, BMP, TIFF and WebP files are raster images made of pixels.</p>
+<h3>Is a PDF a vector file?</h3>
+<p>A PDF can hold vector shapes, raster images or both. A PDF exported from a vector program keeps sharp shapes at any zoom, but a scanned page saved as PDF is only a picture made of pixels.</p>
 <h3>What is the difference between stacked and cutout layouts?</h3>
 <p>Stacked shapes overlap, with later shapes drawn on top. Cutout shapes have holes where other shapes sit, so nothing overlaps.</p>
 <h3>Can I open the AI file in Inkscape?</h3>
@@ -237,6 +275,7 @@
           <h2>On this page</h2>
           <ul>
           <li><a href="#the-formats">The formats</a></li>
+          <li><a href="#file-extensions">Vector file extensions</a></li>
           <li><a href="#how-to-open">How to open a vector file</a></li>
           <li><a href="#shape-layouts">Shape layouts</a></li>
           <li><a href="#thin-outline">Thin outline</a></li>

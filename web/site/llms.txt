@@ -23,7 +23,7 @@ Key facts:
 - [Vectorize a logo](https://openvector.app/logo-to-vector/): preparing a logo, exact brand colors, manual cleanup, print exports
 - [Image to DXF](https://openvector.app/image-to-dxf/): DXF curve modes, layers per color, scaling for laser cutters and CNC
 - [SVG for cutting machines](https://openvector.app/svg-for-cutting-machines/): cutout layouts, background removal and sizing for Cricut, Silhouette and similar
-- [Vector file formats compared](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, how to open each with free software, stacked vs cutout layouts
+- [Vector file formats and extensions](https://openvector.app/vector-formats/): SVG, PDF, EPS, AI, DXF and EMF, which file extensions are vector or raster, how to open each with free software, stacked vs cutout layouts
 - [Command line and Node.js guide](https://openvector.app/command-line/): npm package, vectorize, batch, settings and the Node API
 - [About OpenVector](https://openvector.app/about/): who makes it, privacy, funding and contact
 - [Benchmark results](https://openvector.app/benchmark/): vectorbench scores (mean ΔE00 and SSIM) on 143 public images against Vectorizer.com, Vectorizely, Rustorizer, VTracer, ImageTracer.js and AutoTrace, with the method and per-image scores
