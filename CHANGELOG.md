@@ -12,6 +12,10 @@ Dates are the GitHub release publication dates in UTC.
 - Fit smooth shading and soft shadows with gradients in more places instead of stacks of flat bands.
 - Write smaller files with fewer points for most artwork. Tracing takes about 1.8 times the CPU time of 0.2.1.
 
+### Fixed
+
+- Give PDF export the same smooth shading as SVG, and hide the thin lines between neighboring shapes in stacked PDFs.
+
 ## [0.2.1] - 2026-12-14
 
 ### Changed

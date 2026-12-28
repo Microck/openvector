@@ -37,7 +37,7 @@ pub struct Shade {
 pub enum ShadePaint {
     Solid([u8; 4]),
     Gradient(Gradient),
-    /// Each ring deposits another fraction of the same pigment.
+    /// Each ring deposits another fraction of the same opaque pigment.
     Overprint(Gradient),
     /// Composite the children first, then apply the outer coverage once.
     Mask(Vec<Shade>),
@@ -62,6 +62,11 @@ impl Shade {
     }
     fn gradient(rings: Vec<Ring>, gradient: Gradient) -> Self {
         Self { rings, paint: ShadePaint::Gradient(gradient) }
+    }
+    /// Translucent layers of one color. Only their transmittances multiply.
+    pub(crate) fn same_pigment(&self, next: &Self) -> bool {
+        matches!((&self.paint, &next.paint), (ShadePaint::Solid(p), ShadePaint::Solid(q))
+            if p[3] < 255 && q[3] < 255 && p[..3] == q[..3])
     }
 }
 
@@ -155,7 +160,9 @@ fn valid(shades: &[Shade]) -> bool {
                     ShadePaint::Mask(inside) => valid(inside),
                     ShadePaint::Solid(_) => true,
                     ShadePaint::Gradient(g) | ShadePaint::Overprint(g) => {
+                        let opaque = g.stops.iter().all(|(_, color)| color[3] == 255);
                         g.stops.len() >= 2
+                            && (opaque || matches!(s.paint, ShadePaint::Gradient(_)))
                             && g.stops.iter().all(|(t, _)| (0.0..=1.0).contains(t))
                             && g.stops.windows(2).all(|p| p[0].0 <= p[1].0)
                             && match g.axis {
