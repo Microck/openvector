@@ -681,7 +681,10 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
     }
     let mut layers = vec![Shade::solid(vec![canvas(w, n / w)], bgra(p[ground], 1.))];
     if back {
-        super::light::expose(&mut f, w, ground, &mut layers);
+        super::light::expose(&mut f, w, ground, &mut layers, cancel);
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
     }
     let details = marks(&mut f, w);
     let p = &f.palette;
