@@ -104,7 +104,8 @@ fn pattern<const N: usize>(axis: Axis, matrix: [f64; 6], stops: &[(f64, [f64; N]
     let [from, to] = if last.0 - first.0 > 1e-6 { [first.0, last.0] } else { [0., 1.] };
     // A zero-length part is a hard edge.
     let ends = [(from, first.1)].into_iter().chain(stops.iter().copied()).chain([(to, last.1)])
-        .map(|(t, color)| ((t - from) / (to - from), color)).collect::<Vec<_>>();
+        // `numbers` writes seven decimals, and PDF needs rising bounds in the text.
+        .map(|(t, color)| (((t - from) / (to - from) * 1e7).round() / 1e7, color)).collect::<Vec<_>>();
     let parts: Vec<_> = ends.windows(2).filter(|p| p[1].0 > p[0].0).collect();
     let part = |p: &[(f64, [f64; N])]| format!("<</FunctionType 2/Domain[0 1]/C0[{}]/C1[{}]/N 1>>", numbers(&p[0].1), numbers(&p[1].1));
     let function = if let [only] = parts[..] { part(only) } else {
@@ -436,7 +437,7 @@ mod tests {
         };
         let shade = |rings: Vec<Ring>, paint| Shade { rings, paint };
         let ramp = |alpha| Gradient { axis: Axis::Linear([[2., 0.], [18., 0.]]),
-            stops: vec![(0., [200, 40, 20, alpha]), (0.4, [20, 220, 40, 255]), (1., [10, 30, 240, 255])] };
+            stops: vec![(0., [200, 40, 20, alpha]), (0.4, [20, 220, 40, 255]), (0.400000001, [20, 220, 40, 255]), (1., [10, 30, 240, 255])] };
         let disk = Gradient { axis: Axis::Radial([6., 0., 0., 3., 30., 10.]),
             stops: vec![(0.5, [0, 0, 0, 255]), (1., [0, 200, 255, 255])] };
         let mut geometry = columns(&[255, 255, 255, 255]);
@@ -456,6 +457,8 @@ mod tests {
         let pdf: String = bytes.iter().copied().map(char::from).collect();
         assert_eq!([pdf.matches("/ShadingType 2").count(), pdf.matches("/ShadingType 3").count()], [3, 1]);
         assert_eq!(pdf.matches("/SMask").count(), 4);
+        // Two stops closer than the written precision make one bound.
+        assert!(pdf.contains("/Bounds[.4]") && !pdf.contains("/Bounds[.4 .4]"));
         // Every table entry finds its object, and every name has a definition.
         let table = pdf.split_once("xref\r\n").unwrap().1;
         for (number, row) in table.lines().skip(2).take_while(|row| row.ends_with('n')).enumerate() {
