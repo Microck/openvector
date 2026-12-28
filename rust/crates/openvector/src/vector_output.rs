@@ -223,6 +223,8 @@ pub trait VectorWriter {
     /// them. A writer that cannot add their coverage can ask for each seam as
     /// an open path to stroke, before the fills of its paint level.
     fn hides_seams(&self) -> bool { false }
+    /// Runs once before the first seam, and never for a drawing without one.
+    fn begin_seams(&mut self) -> Result<(), Self::Error> { Ok(()) }
     /// The next closed paths outline all opaque paint. Seams stay inside them
     /// until `release_seams`, so no stroke shows on a transparent background.
     fn confine_seams(&mut self) -> Result<(), Self::Error> { Ok(()) }
@@ -425,7 +427,10 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
             }
         }
     }
-    let silhouette = if seams.iter().all(Vec::is_empty) { Vec::new() } else { opaque_silhouette(geometry, options, solid) };
+    let silhouette = if seams.iter().all(Vec::is_empty) { Vec::new() } else {
+        writer.begin_seams()?;
+        opaque_silhouette(geometry, options, solid)
+    };
     let draw_seams = |writer: &mut W, level: usize| -> Result<(), W::Error> {
         let painters: Vec<_> = order.iter().filter(|&&id| !seams.is_empty() && depth[id] == level && !seams[id].is_empty()).collect();
         let confined = !painters.is_empty() && !silhouette.is_empty();

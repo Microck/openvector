@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28T11:53:19.337Z",
+  "date": "2026-12-28T20:57:13.956Z",
   "commit": null,
   "set": "public",
   "images": 101,
@@ -20,7 +20,7 @@
       "name": "OpenVector",
       "set": "color",
       "settings": "`openvector vectorize` with no options (automatic mode)",
-      "version": "0.2.1 (straight-lines)",
+      "version": "0.3.0 (86c0b332)",
       "imported": false
     }
   ],

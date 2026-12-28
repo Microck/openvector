@@ -6,6 +6,8 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Changed
 
 - Draw smoother curves, straighter lines and cleaner corners, so traced artwork holds up when enlarged.
@@ -15,6 +17,7 @@ Dates are the GitHub release publication dates in UTC.
 ### Fixed
 
 - Give PDF export the same smooth shading as SVG, and hide the thin lines between neighboring shapes in stacked PDFs.
+- Stop sooner when a trace is cancelled during the search for smooth shading.
 
 ## [0.2.1] - 2026-12-14
 
@@ -159,7 +162,8 @@ This initial desktop release did not include macOS downloads or an npm package.
 Its checks did not establish full reference parity or an entirely green strict
 native suite. See the [historical verification report](https://github.com/Microck/openvector/blob/v0.0.0/docs/verification.md).
 
-[Unreleased]: https://github.com/Microck/openvector/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Microck/openvector/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Microck/openvector/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Microck/openvector/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Microck/openvector/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/Microck/openvector/compare/v0.1.7...v0.1.8

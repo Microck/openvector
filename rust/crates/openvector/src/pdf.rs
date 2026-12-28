@@ -40,24 +40,21 @@ pub(crate) fn serialize_painted(input: &VectorOutputInput<'_>, paints: Option<&R
     // Raw geometry exports retain the recorded native PDF visibility rule.
     let alpha_floor = if paints.is_some() { 0 } else { 10 };
     // Cutouts promise pieces that never overlap, so only a stack may hide its seams.
-    let seams = paints.is_some() && options.shape_mode == 0 && !options.thin_stroke;
+    // One source pixel hides a seam at any zoom, and the fills cover the stroke again.
+    let seam_width = (paints.is_some() && options.shape_mode == 0 && !options.thin_stroke).then(|| {
+        let [sx, _, _, sy, _, _] = page_matrix(&options);
+        (sx * -sy).sqrt()
+    });
     let paints = paints.filter(|p| !options.thin_stroke && !p.is_empty());
     let visible_paints = || paints.into_iter().flatten().filter(|(id,_)|
         is_output_region_visible(options.hidden_size, &options.hidden_words, **id));
     let shaded_groups = visible_paints().map(|(&id,_)| input.geometry.regions[id].bgra).collect();
     let mut writer = PdfWriter { output, formatter: ScaledOutputFormatter::new(&options), position: 0,
-        offsets: [0; 9], used_alpha: [false; 256], alpha: 255, outer_alpha: 255, alpha_floor, grouped: false, thin: options.thin_stroke, seams, paints, shaded_groups };
+        offsets: [0; 9], used_alpha: [false; 256], alpha: 255, outer_alpha: 255, alpha_floor, grouped: false, thin: options.thin_stroke, seam_width, paints, shaded_groups };
     writer.write(HEADER)?;
     writer.object(5)?; writer.write("<</Length 6 0 R>>\nstream\n")?;
     let content_start = writer.position;
-    if seams {
-        // One source pixel hides a seam at any zoom, and the fills cover the
-        // stroke again. Round joins cannot spike past a narrow region.
-        let [sx, _, _, sy, _, _] = page_matrix(&options);
-        writer.write(&format!("{} w 1 j\n", svg_number((sx * -sy).sqrt(), 6)))?;
-    } else {
-        writer.write("0.09375 w\n")?;
-    }
+    writer.write("0.09375 w\n")?;
     walk_vector_output(input.geometry, &options, &mut writer)?;
     let content_length = writer.position - content_start + 1;
     writer.write("\nendstream\nendobj\n")?;
@@ -320,7 +317,7 @@ impl SurfaceWriter<'_> {
 }
 
 struct PdfWriter<'a> { output: &'a mut dyn TextOutput, formatter: ScaledOutputFormatter, position: usize,
-    offsets: [usize; 9], used_alpha: [bool; 256], alpha: u8, outer_alpha: u8, alpha_floor: u8, grouped: bool, thin: bool, seams: bool,
+    offsets: [usize; 9], used_alpha: [bool; 256], alpha: u8, outer_alpha: u8, alpha_floor: u8, grouped: bool, thin: bool, seam_width: Option<f64>,
     paints: Option<&'a RegionPaints>, shaded_groups: HashSet<[u8; 4]> }
 impl PdfWriter<'_> {
     fn write(&mut self, text: &str) -> Result<(), VectorOutputError> {
@@ -348,7 +345,12 @@ impl VectorWriter for PdfWriter<'_> {
         }
         Ok(())
     }
-    fn hides_seams(&self) -> bool { self.seams }
+    fn hides_seams(&self) -> bool { self.seam_width.is_some() }
+    fn begin_seams(&mut self) -> Result<(), Self::Error> {
+        // Round joins cannot spike past a narrow region.
+        let Some(width) = self.seam_width else { return Ok(()) };
+        self.write(&format!("{} w 1 j\n", svg_number(width, 6)))
+    }
     fn confine_seams(&mut self) -> Result<(), Self::Error> {
         self.outer_alpha = self.alpha;
         self.write("q\n")
@@ -421,6 +423,8 @@ mod tests {
         let pdf = document(&opaque, Layout::Stacked);
         assert_eq!([strokes(&pdf), clips(&pdf)], [2, 0]);
         assert_eq!(strokes(&document(&opaque, Layout::Cutouts)), 0);
+        // A drawing without seams keeps the plain line style.
+        assert!(!document(&columns(&[255]), Layout::Stacked).contains(" w 1 j"));
         let pdf = document(&columns(&[255, 255, 90]), Layout::Stacked);
         assert_eq!([strokes(&pdf), clips(&pdf)], [1, 1]);
         // The clip closes one loop around both opaque columns.
