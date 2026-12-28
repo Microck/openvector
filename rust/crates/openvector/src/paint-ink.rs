@@ -418,6 +418,7 @@ fn profile(
     w: usize,
     paper: &[f64],
     field: &[f64],
+    cancel: &AtomicBool,
 ) -> Option<(Params, [End; 2], Option<f64>, f64)> {
     let n = span.count;
     // The projected center and width of each column give two measurements.
@@ -475,6 +476,9 @@ fn profile(
     // A continuous hinge with a free break costs as much as a cubic.
     // Reject a smooth proposal if the observed centers support a corner.
     for j in 1..n - 1 {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         let row = |i: usize| [1., i as f64, i.saturating_sub(j) as f64];
         let model = fit(&center, row);
         let broken = (0..n).map(|i| (center[i] - sum(row(i), &model)).powi(2)).sum::<f64>();
@@ -968,7 +972,7 @@ fn pigment(c: &[Color], ids: &[usize], paper: Color) -> Option<Color> {
     }
     Some(dir.map(|x| x * extent))
 }
-fn local(colors: &[Color], w: usize, ids: &[usize], occupied: &mut [bool], out: &mut OwnedImage) -> Option<Shade> {
+fn local(colors: &[Color], w: usize, ids: &[usize], occupied: &mut [bool], out: &mut OwnedImage, cancel: &AtomicBool) -> Option<Shade> {
     let n = colors.len();
     let mut lo = [w, n / w];
     let mut hi = [0; 2];
@@ -1047,7 +1051,7 @@ fn local(colors: &[Color], w: usize, ids: &[usize], occupied: &mut [bool], out: 
             continue;
         }
         let axis = Span::new(&points, width);
-        let Some((params, ends, knot, variation)) = profile(axis, &points, width, &level, &projection) else {
+        let Some((params, ends, knot, variation)) = profile(axis, &points, width, &level, &projection, cancel) else {
             continue;
         };
         let station = |u: f64| {
@@ -1334,7 +1338,7 @@ pub(super) fn lift(im: &mut OwnedImage, cancel: &AtomicBool) -> Vec<Shade> {
             if cancel.load(Ordering::Relaxed) {
                 return found;
             }
-            if let Some(mark) = local(&colors, im.width, &ids, &mut occupied, im) {
+            if let Some(mark) = local(&colors, im.width, &ids, &mut occupied, im, cancel) {
                 found.push(mark)
             }
         }

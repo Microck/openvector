@@ -269,6 +269,10 @@ fn solve(f: &[f64], w: usize, cancel: &AtomicBool) -> Option<Vec<Surface>> {
         if area.len() < 2 * COEFFICIENTS {
             break;
         }
+        // Each search for cores reads the whole image.
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         let mut groups = cores(f, w, &area);
         if groups.is_empty() {
             continue;

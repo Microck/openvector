@@ -290,7 +290,7 @@ use super::{
     tones::{adjacent, bgra, canvas, neighbors, spread},
 };
 
-pub(super) fn expose(f: &mut Field, w: usize, ground: usize, shades: &mut Vec<Shade>) {
+pub(super) fn expose(f: &mut Field, w: usize, ground: usize, shades: &mut Vec<Shade>, cancel: &AtomicBool) {
     let last = f.palette.len() - 1;
     if last == 0 || ground != 0 && ground != last {
         return;
@@ -363,8 +363,7 @@ pub(super) fn expose(f: &mut Field, w: usize, ground: usize, shades: &mut Vec<Sh
         if samples.len() < 2 * 7 {
             continue;
         }
-        // The caller in tones has no way to pass its cancel flag yet.
-        let Some(cones) = infer(&samples, &AtomicBool::new(false)) else { continue };
+        let Some(cones) = infer(&samples, cancel) else { continue };
         let on: std::collections::BTreeSet<_> = points.iter().map(|&v| surface[v]).collect();
         let same = |j: usize| on.contains(&surface[j]);
         let mut spill = false;
