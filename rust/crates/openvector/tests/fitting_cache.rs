@@ -7,6 +7,7 @@ use smoothing_support::{assert_same, geometry};
 // preserves its stateful history (including inactive nodes' old cubic slots)
 // while independently recomputing the original multiplier for every interval.
 mod contours { pub use openvector::contours::*; }
+mod paint_layers { pub use openvector::paint_layers::*; }
 mod fitting {
     pub use openvector::fitting::{fit_contour_interval, FitNode, Point};
     // The reference uses the public serial kernels for both halves of deferred fitting.

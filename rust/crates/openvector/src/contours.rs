@@ -144,52 +144,41 @@ fn build_grid_nodes(labels: &Labels) -> (Vec<i32>, Vec<Node>) {
     (grid, nodes)
 }
 
-struct Candidate { next_x: i64, next_y: i64, inside_x: i64, inside_y: i64, outside: i32 }
-
-fn trace_region(region: i32, start_x: i64, start_y: i64, labels: &Labels, grid: &[i32], visited: &mut [i32], out: &mut Region) {
+/// Follow a region's outline from a corner of its first pixel, with the region always on
+/// the same side. An outline that touches itself passes that corner twice, so only the
+/// return of the first edge ends the walk.
+fn trace_region(region: i32, start_x: i64, start_y: i64, labels: &Labels, grid: &[i32], out: &mut Region) {
     let (width, height) = (labels.width as i64, labels.height as i64);
     let mut contour = Vec::new();
     let mut neighbors: Vec<i32> = Vec::new();
-    let (mut x, mut y, mut prev_x, mut prev_y) = (start_x, start_y, -1i64, -1i64);
+    let (mut x, mut y) = (start_x, start_y);
+    let mut first = None;
+    let mut inside = None;
     loop {
-        let current = (y * (width + 1) + x) as usize;
-        contour.push(grid[current] as usize);
-        let mut candidates: Vec<Candidate> = Vec::new();
-        let mut closing_outside = -1;
-        for direction in 0..4 {
+        let mut exits = (0..4).filter_map(|direction| {
             let (dx, dy) = DIRECTIONS[direction];
             let (nx, ny) = (x + dx, y + dy);
-            if nx < 0 || nx > width || ny < 0 || ny > height { continue; }
-            let next = (ny * (width + 1) + nx) as usize;
+            if nx < 0 || nx > width || ny < 0 || ny > height { return None; }
             let (ix, iy) = QUADRANTS[direction];
             let (ox, oy) = QUADRANTS[(direction + 1) % 4];
             let outside = labels.at(x + ox, y + oy);
-            if grid[next] >= 0 && labels.at(x + ix, y + iy) == region && outside != region {
-                closing_outside = outside;
-                if visited[next] != region { candidates.push(Candidate { next_x: nx, next_y: ny, inside_x: x + ix, inside_y: y + iy, outside }); }
-            }
-        }
-        if candidates.is_empty() {
-            visited[current] = region;
-            neighbors.push(closing_outside);
-            break;
-        }
-        let chosen = if candidates.len() < 2 {
-            visited[current] = region;
-            let c = &candidates[0];
-            prev_x = c.inside_x; prev_y = c.inside_y;
-            c
-        } else if prev_x == -1 || prev_y == -1 {
-            let c = &candidates[0];
-            prev_x = c.inside_x; prev_y = c.inside_y;
-            c
-        } else {
-            candidates.iter().find(|c| c.inside_x == prev_x && c.inside_y == prev_y).expect("contour continuation")
+            (grid[(ny * (width + 1) + nx) as usize] >= 0 && labels.at(x + ix, y + iy) == region && outside != region)
+                .then_some((direction, (x + ix, y + iy), outside))
+        });
+        let exit = exits.next().expect("contour continuation");
+        // Two exits leave a corner that two pixels of the region share. Stay with the
+        // pixel that the walk is on.
+        let (direction, pixel, outside) = match exits.next() {
+            Some(other) if inside == Some(other.1) => other,
+            _ => exit,
         };
-        neighbors.push(chosen.outside);
-        x = chosen.next_x;
-        y = chosen.next_y;
-        if visited[(y * (width + 1) + x) as usize] == region { break; }
+        if first == Some((x, y, direction)) { break; }
+        first.get_or_insert((x, y, direction));
+        inside = Some(pixel);
+        contour.push(grid[(y * (width + 1) + x) as usize] as usize);
+        neighbors.push(outside);
+        x += DIRECTIONS[direction].0;
+        y += DIRECTIONS[direction].1;
     }
     out.boundary = neighbors.iter().map(|&n| [0, n, 1]).collect();
     let mut unique: Vec<i32> = neighbors.iter().copied().filter(|&n| n >= 0).collect();
@@ -264,7 +253,6 @@ pub fn extract_contours(input: &ContourInput) -> Result<Geometry, InputError> {
     let p = read_contour_input(input)?;
     let labels = Labels { width: p.width, height: p.height, indices: &p.indices };
     let (grid, mut nodes) = build_grid_nodes(&labels);
-    let mut visited = vec![-1i32; grid.len()];
     let mut regions: Vec<Region> = p.counts.iter().enumerate().map(|(r, &pixel_count)| {
         let ci = p.color_indices[r] as usize;
         let mut bgra = [0u8; 4];
@@ -277,7 +265,7 @@ pub fn extract_contours(input: &ContourInput) -> Result<Geometry, InputError> {
         let (x, y) = (pixel % p.width, pixel / p.width);
         let (dx, dy) = *CORNERS.iter().find(|(ox, oy)| grid[(y + oy) * (p.width + 1) + x + ox] >= 0).expect("region corner");
         let mut out = regions[region as usize].clone();
-        trace_region(region, (x + dx) as i64, (y + dy) as i64, &labels, &grid, &mut visited, &mut out);
+        trace_region(region, (x + dx) as i64, (y + dy) as i64, &labels, &grid, &mut out);
         regions[region as usize] = out;
     }
     for node in nodes.iter_mut() {

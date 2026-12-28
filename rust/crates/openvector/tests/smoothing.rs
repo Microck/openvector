@@ -160,51 +160,6 @@ fn prepared_objective_validates_its_boundary() {
 }
 
 #[test]
-fn quadratic_line_search_matches_all_3312_original_results() {
-    let reference = common::read_json("smoothing-line-search-reference.json");
-    let cases = reference["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 3312);
-    let (mut variants, mut iterations) = (BTreeSet::new(), BTreeSet::new());
-    let (mut zero, mut negative, mut maximum) = (0, 0, 0);
-    for (index, fx) in cases.iter().enumerate() {
-        let o = Owned::new(fx);
-        let a = smoothing_line_search(&mut o.input(fx)).unwrap();
-        assert_same(&a.to_json(), &fx["expected"], &format!("line case {index}"));
-        variants.insert(i(&fx["lineVariant"])); iterations.insert(a.iterations);
-        if a.step == 0.0 { zero += 1; }
-        if a.step < 0.0 { negative += 1; }
-        if a.epsilon == f(&fx["parameters"][format!("ContourSmoother::phase_{}.cg_max_eps", i(&fx["phase"]))]) { maximum += 1; }
-    }
-    assert_eq!(variants.into_iter().collect::<Vec<_>>(), (0..8).collect::<Vec<_>>());
-    assert_eq!(iterations.into_iter().collect::<Vec<_>>(), vec![1, 2, 3]);
-    assert_eq!((zero, negative, maximum), (860, 143, 751));
-}
-
-#[test]
-fn line_search_validates_the_prepared_cache_and_phase_controls() {
-    let reference = common::read_json("smoothing-line-search-reference.json");
-    let fx = &reference["cases"][8];
-    let o = Owned::new(fx);
-    assert_eq!(smoothing_line_search(&mut o.input(fx)).unwrap(), smoothing_line_search(&mut o.input(fx)).unwrap());
-    let prefix = format!("ContourSmoother::phase_{}.", i(&fx["phase"]));
-    let mut invalid = vec![];
-    let mut c = fx.clone(); c["width"] = json!(1); invalid.push(c);
-    let mut c = fx.clone(); c["epsilon"] = json!(0); invalid.push(c);
-    let mut c = fx.clone(); c["direction"] = json!([]); invalid.push(c);
-    let mut c = fx.clone(); c["nearBorderNodes"] = json!([0]); invalid.push(c);
-    let mut c = fx.clone(); c["nearBorderNodes"] = json!([o.geometry.nodes.len()]); invalid.push(c);
-    for (k, v) in [("cg_min_eps", json!(0)), ("cg_max_eps", json!(0)), ("cg_max_step_size", json!(-1)),
-        ("cg_quad_line_srch_max_iter", json!(0)), ("cg_use_eps_from_step", json!(2))] {
-        invalid.push(with_param(fx, &format!("{prefix}{k}"), v));
-    }
-    for c in &invalid { let o = Owned::new(c); assert!(smoothing_line_search(&mut o.input(c)).is_err()); }
-    let mut o = Owned::new(fx); o.direction.iter_mut().for_each(|v| *v = f64::NAN);
-    assert!(smoothing_line_search(&mut o.input(fx)).is_err());
-    let o = Owned::new(fx); let mut s = o.input(fx); s.height = f64::INFINITY;
-    assert!(smoothing_line_search(&mut s).is_err());
-}
-
-#[test]
 fn conjugate_gradient_matches_all_588_native_controllers() {
     let reference = common::read_json("smoothing-optimizer-reference.json");
     let cases = reference["cases"].as_array().unwrap();
@@ -230,51 +185,19 @@ fn optimizer_rejects_unsupported_controllers_or_invalid_stopping_controls() {
     let reference = common::read_json("smoothing-optimizer-reference.json");
     let fx = &reference["cases"][7];
     let prefix = format!("ContourSmoother::phase_{}.", i(&fx["phase"]));
-    for (k, v) in [("cg_line_search_type", json!(1)), ("cg_iter_for_restart", json!(0)), ("cg_max_iter", json!(0)),
-        ("cg_min_iter", json!(-1)), ("cg_knock_out_count_down", json!(-1)), ("cg_rel_tol", json!(null)), ("cg_abs_tol", json!(-1))] {
+    for (k, v) in [("cg_max_step_size", json!(-1)), ("cg_iter_for_restart", json!(0)), ("cg_max_iter", json!(0)),
+        ("cg_min_iter", json!(-1))] {
         let c = with_param(fx, &format!("{prefix}{k}"), v); let o = Owned::new(&c);
         assert!(smoothing_optimize(&mut o.input(&c), None).is_err(), "{k}");
     }
     let c = with_param(fx, "ContourSmoother::optimizer_type", json!([1, 1, 1])); let o = Owned::new(&c);
     assert!(smoothing_optimize(&mut o.input(&c), None).is_err());
-    let o = Owned::new(fx);
-    assert_same(&smoothing_optimize(&mut o.input(fx), None).unwrap().to_json(), &fx["expected"], "repeatable");
-}
-
-#[test]
-fn seeing_blind_optimization_matches_all_441_native_controllers() {
-    let reference = common::read_json("smoothing-cached-optimizer-reference.json");
-    let cases = reference["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 441);
-    let (mut variants, mut phases) = (BTreeSet::new(), BTreeSet::new());
-    let (mut blind_runs, mut rejected, mut wrapped) = (0, 0, 0);
-    for (index, fx) in cases.iter().enumerate() {
-        let o = Owned::new(fx);
-        let a = smoothing_optimize(&mut o.input(fx), None).unwrap();
-        assert_same(&a.to_json(), &fx["expected"], &format!("seeing/blind case {index}"));
-        variants.insert(i(&fx["cachedVariant"])); phases.insert(i(&fx["phase"]));
-        if a.line_iterations < a.iterations { blind_runs += 1; }
-        let p = |k: &str| i(&fx["parameters"][format!("ContourSmoother::phase_{}.{k}", i(&fx["phase"]))]);
-        let calls = a.iterations + if a.iterations < p("cg_max_iter") { 1 } else { 0 };
-        let seeing = p("cg_num_seeing_steps"); let cycle = seeing + p("cg_num_blind_steps");
-        let scheduled = (calls / cycle) * seeing + (calls % cycle).min(seeing);
-        if a.line_iterations > scheduled { rejected += 1; }
-        if calls > cycle { wrapped += 1; }
-    }
-    assert_eq!(variants.into_iter().collect::<Vec<_>>(), vec![0, 1, 2]);
-    assert_eq!(phases.into_iter().collect::<Vec<_>>(), vec![0, 1, 2]);
-    assert!(blind_runs > 0);
-    assert_eq!((rejected, wrapped), (187, 321));
-}
-
-#[test]
-fn seeing_blind_controls_fail_before_mutation() {
-    let reference = common::read_json("smoothing-cached-optimizer-reference.json");
-    let fx = &reference["cases"][2];
-    let prefix = format!("ContourSmoother::phase_{}.", i(&fx["phase"]));
-    for (k, v) in [("cg_num_seeing_steps", json!(0)), ("cg_num_blind_steps", json!(-1)),
-        ("cg_blind_blend_latest", json!(-0.1)), ("cg_blind_blend_latest", json!(1.1)), ("cg_blind_blend_latest", json!(null))] {
-        let c = with_param(fx, &format!("{prefix}{k}"), v); let o = Owned::new(&c);
+    let owned = Owned::new(fx);
+    for (k, v) in [("width", json!(1)), ("height", json!("Infinity")), ("nearBorderNodes", json!([0])),
+        ("nearBorderNodes", json!([owned.geometry.nodes.len()]))] {
+        let mut c = fx.clone(); c[k] = v; let o = Owned::new(&c);
         assert!(smoothing_optimize(&mut o.input(&c), None).is_err(), "{k}");
     }
+    let o = Owned::new(fx);
+    assert_same(&smoothing_optimize(&mut o.input(fx), None).unwrap().to_json(), &fx["expected"], "repeatable");
 }

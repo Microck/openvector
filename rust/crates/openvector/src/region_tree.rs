@@ -11,6 +11,8 @@ struct CodingCost {
     noise_variance: f64,
     region_bits: f64,
     ramp_bits: f64,
+    /// A ramp must span more than two samples. See `partition`.
+    resolved: bool,
 }
 fn energy(p: Channels) -> f64 {
     (0..3).map(|i| p[i] * p[i] + (p[i] - p[3]).powi(2)).sum()
@@ -68,8 +70,13 @@ impl SpatialMoments {
             (yy, xx, self.paint[1], self.paint[0])
         };
         let determinant = a * b - xy * xy;
+        // Two columns of samples have this spread, whatever their length.
+        let unresolved = |spread: f64| prior.resolved && spread <= 0.25 * n as f64 * (1. + 1e-9);
+        if unresolved(a) {
+            return flat;
+        }
         let x = u.map(|v| v / a.sqrt());
-        let y = if determinant > a * b * f64::EPSILON {
+        let y = if determinant > a * b * f64::EPSILON && !unresolved(determinant / a) {
             std::array::from_fn(|c| (v[c] - xy * u[c] / a) / (determinant / a).sqrt())
         } else {
             [0.; 3]
@@ -186,7 +193,7 @@ struct Node {
 impl Node {
     fn loss(n: usize, s: f64, variance: f64) -> f64 {
         let n = n as f64;
-        3. * n * (1. + s / (6. * n * variance)).log2()
+        3. * n * libm::log2(1. + s / (6. * n * variance))
     }
     fn joint(&self, b: &Self) -> (usize, Channels, f64, SpatialMoments) {
         let n = self.n + b.n;
@@ -354,23 +361,26 @@ pub(super) fn partition(
             ..Default::default()
         });
     }
-    for p in 0..count {
-        let a = labels[p];
-        for q in [
-            (p % r.width + 1 < r.width).then_some(p + 1),
-            (p + r.width < count).then_some(p + r.width),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let b = labels[q];
-            if a != b {
-                nodes[a].neighbors.add(b, 1);
-                nodes[b].neighbors.add(a, 1);
+    let connect = |nodes: &mut [Node], parent: &[usize]| {
+        for p in 0..count {
+            let a = parent[labels[p]];
+            for q in [
+                (p % r.width + 1 < r.width).then_some(p + 1),
+                (p + r.width < count).then_some(p + r.width),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let b = parent[labels[q]];
+                if a != b {
+                    nodes[a].neighbors.add(b, 1);
+                    nodes[b].neighbors.add(a, 1);
+                }
             }
         }
-    }
+    };
     let mut parent: Vec<_> = (0..nodes.len()).collect();
+    connect(&mut nodes, &parent);
     // The diagonal Haar detail cancels affine ramps. Estimate the noise
     // from the nonconstant 2-by-2 supports, including quantization variance.
     let mut details = Vec::new();
@@ -397,12 +407,13 @@ pub(super) fn partition(
     // A separately editable closed contour needs a paint and at least three
     // vertices, each with two coordinates stored to a hundredth of a pixel.
     drop(details);
-    let prior = CodingCost {
+    let mut prior = CodingCost {
         noise_variance: variance,
         // A new connected paint needs a grid seed and BGRA. Shared boundaries
         // are already charged in gain(). A ramp adds an endpoint RGB and axis.
-        region_bits: 32. + ((r.width + 1) as f64 * (r.height + 1) as f64).log2(),
-        ramp_bits: 24. + (2. * r.width as f64 * r.height as f64).log2(),
+        region_bits: 32. + libm::log2((r.width + 1) as f64 * (r.height + 1) as f64),
+        ramp_bits: 24. + libm::log2(2. * r.width as f64 * r.height as f64),
+        resolved: false,
     };
     for node in &mut nodes {
         node.bits = node.spatial.bits(node.n, node.scatter, prior);
@@ -458,17 +469,54 @@ pub(super) fn partition(
                 cleanup_live = live;
             }
         }
-        if merged == before {
+        if merged != before {
+            continue;
+        }
+        for i in 0..parent.len() {
+            let mut j = i;
+            while parent[j] != j {
+                parent[j] = parent[parent[j]];
+                j = parent[j];
+            }
+            parent[i] = j;
+        }
+        if prior.resolved {
             break;
         }
-    }
-    for i in 0..parent.len() {
-        let mut j = i;
-        while parent[j] != j {
-            parent[j] = parent[parent[j]];
-            j = parent[j];
+        // A ramp grows through a stage where it spans two samples, so allow one
+        // there. But two samples fit a ramp between any two colors. In a region
+        // that never grew wider it can only be a hard step, for example a thin
+        // line beside another paint. Return those samples and merge once more.
+        prior.resolved = true;
+        let mut step = vec![false; nodes.len()];
+        for (i, node) in nodes.iter_mut().enumerate() {
+            if parent[i] == i {
+                let bits = node.spatial.bits(node.n, node.scatter, prior);
+                step[i] = bits > node.bits;
+                node.bits = bits;
+            }
+            node.neighbors = Neighbors::default();
         }
-        parent[i] = j;
+        if !step.contains(&true) {
+            break;
+        }
+        let returned: Vec<bool> = parent.iter().map(|&root| step[root]).collect();
+        for i in (0..nodes.len()).filter(|&i| returned[i]) {
+            merged -= usize::from(parent[i] != i);
+            parent[i] = i;
+            nodes[i] = Node::default();
+        }
+        for (p, &i) in labels.iter().enumerate().filter(|&(_, &i)| returned[i]) {
+            nodes[i].n += 1;
+            nodes[i].spatial.sample(p % r.width, p / r.width);
+            nodes[i].sum = std::array::from_fn(|c| r.bgra[4 * p + c] as f64 * nodes[i].n as f64);
+        }
+        for i in (0..nodes.len()).filter(|&i| returned[i]) {
+            let n = nodes[i].n;
+            nodes[i].spatial.center(n);
+        }
+        connect(&mut nodes, &parent);
+        cleanup_live = nodes.len() - merged;
     }
     let mut next = 0;
     let mut ids = vec![-1; nodes.len()];
@@ -636,6 +684,31 @@ mod tests {
     }
 
     #[test]
+    fn two_thin_strokes_side_by_side_are_not_one_ramp() {
+        let (width, height) = (24, 24);
+        let bgra: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let v = match (i % width, (8..14).contains(&(i / width))) {
+                    (11, true) => 40,
+                    (12, true) => 220,
+                    _ => 130,
+                };
+                [v, v, v, 255]
+            })
+            .collect();
+        let labels = partition(Raster { width, height, bgra: &bgra }, &mut |_, _| Ok(())).unwrap();
+        let row = &labels[10 * width..][..width];
+        assert!(row[11] != row[12] && row[11] != row[0] && row[12] != row[0], "{row:?}");
+    }
+
+    #[test]
+    fn a_soft_ramp_still_grows_through_two_samples() {
+        let bgra: Vec<u8> = (0..32 * 32).flat_map(|i| [60 + 4 * (i % 32) as u8; 3].into_iter().chain([255])).collect();
+        let labels = partition(Raster { width: 32, height: 32, bgra: &bgra }, &mut |_, _| Ok(())).unwrap();
+        assert!(labels.iter().all(|&label| label == 0));
+    }
+
+    #[test]
     fn grayscale_ramp_merges_consistently_across_targets() {
         let gray = [
             75, 147, 248, 220, 65, 61, 126, 163, 160, 162, 162, 162, 158, 66,
@@ -646,9 +719,9 @@ mod tests {
         let raster = Raster { width: 14, height: 3, bgra: &bgra };
         let labels = partition(raster, &mut |_, _| Ok(())).unwrap();
         let expected = [
-            0, 0, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5, 5, 6,
-            0, 0, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5, 5, 6,
-            0, 1, 1, 2, 3, 3, 5, 5, 5, 5, 5, 5, 5, 6,
+            0, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 7,
+            0, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 7,
+            8, 1, 2, 3, 4, 4, 6, 6, 6, 6, 6, 6, 6, 7,
         ];
         assert_eq!(labels, expected);
     }

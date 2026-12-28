@@ -2,6 +2,7 @@
 //! interruption and file-ownership tests belong to the serializer ports.
 mod common;
 mod fitted_geometry;
+use openvector::contour_fitting::{FitRegion, FittedGeometry};
 use openvector::vector_output::{assemble_output_shapes, export_progress_percent, is_output_region_visible, OutputShapes};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -82,4 +83,29 @@ fn assembled_output_arrays_own_their_paths_and_preserve_the_fitted_graph() {
     first.color_order[0].0 = usize::MAX;
     assert_eq!(shapes_json(&second), expected_shapes(fixture));
     assert_eq!(geometry, before);
+}
+
+/// Two holes touch at node 0. Each outline is cut in two where the face inside changes.
+#[test]
+fn holes_that_touch_at_a_node_stay_closed() {
+    let run = |start: i64, end: i64| FitRegion {
+        bgra: [0, 0, 0, 255], pixel_count: 1, color_index: 0, parent: 0, contour: Vec::new(), boundary: Vec::new(),
+        edges: vec![[0, 0, 0, start, end, 0, 0], [0, 0, 5, end, start, 0, 0]],
+    };
+    let outer = FitRegion { parent: -1, edges: Vec::new(), ..run(0, 0) };
+    let geometry = FittedGeometry {
+        layers: None, cubic_storage_slots: 0, cubics: Vec::new(), nodes: Vec::new(),
+        regions: vec![outer, run(2, 0), run(1, 0), run(0, 1), run(0, 2)],
+    };
+    let holes = &assemble_output_shapes(&geometry).holes[0];
+    assert_eq!(holes.iter().map(Vec::len).sum::<usize>(), 4);
+    for path in holes {
+        let ends = |&(region, edge): &(usize, usize)| {
+            let edge = geometry.regions[region].edges[edge];
+            (edge[3], edge[4])
+        };
+        for (step, next) in path.iter().zip(path.iter().cycle().skip(1)) {
+            assert_eq!(ends(step).1, ends(next).0, "{path:?}");
+        }
+    }
 }

@@ -14,7 +14,7 @@ use crate::decimal_format::{fixed_decimal, general_rgb_decimal, stream_fixed_dec
 use crate::export_options::Layout;
 use crate::extended_arithmetic::{binary_double, binary_parts, coordinate_int32, round_significand};
 use crate::fitting::FitNode;
-use crate::paint_layers::{joined_arcs, PaintSupport};
+use crate::paint_layers::PaintSupport;
 use num_bigint::BigInt;
 use num_traits::{Signed, Zero};
 use std::collections::{HashMap, HashSet};
@@ -76,16 +76,18 @@ pub fn assemble_output_shapes(geometry: &FittedGeometry) -> OutputShapes {
             if !run.is_empty() { runs.push(run); }
         }
         let mut following = vec![-1i64; runs.len()];
-        // Later runs replace earlier entries, preserving the native scan's
-        // last-match rule at junctions while avoiding a quadratic scan.
-        let mut by_start: HashMap<i64, usize> = HashMap::new();
+        // Where holes touch at one node, several runs start there. Each run can
+        // continue only one other, or a path would stop before it returns to its
+        // start. The last run goes first, as in the native scan.
+        let mut by_start: HashMap<i64, Vec<usize>> = HashMap::new();
         for (index, run) in runs.iter().enumerate() {
             let (region, edge) = run[0];
-            by_start.insert(regions[region].edges[edge][3], index);
+            by_start.entry(regions[region].edges[edge][3]).or_default().push(index);
         }
         for (index, run) in runs.iter().enumerate() {
             let (region, edge) = run[run.len() - 1];
-            if let Some(&candidate) = by_start.get(&regions[region].edges[edge][4]) { following[index] = candidate as i64; }
+            let next = by_start.get_mut(&regions[region].edges[edge][4]).and_then(Vec::pop);
+            if let Some(next) = next { following[index] = next as i64; }
         }
         let mut paths = Vec::new();
         for index in 0..runs.len() {
@@ -254,7 +256,7 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
     let layered = shape_mode == 0 && !options.thin_stroke && geometry.layers.is_some();
     let opaque = |id: usize| regions[id].bgra[3] == 255
         && is_output_region_visible(options.hidden_size, &options.hidden_words, id);
-    let active_layers: Vec<_> = geometry.layers.iter().flatten().filter(|layer| layered
+    let active_layers: Vec<_> = geometry.layers.iter().flat_map(|plan| &plan.stack).filter(|layer| layered
         && opaque(layer.region) && layer.covers.iter().all(|&front| opaque(front))).collect();
     let mut underneath = vec![false; if layered { regions.len() } else { 0 }];
     for layer in &active_layers { underneath[layer.region] = true; }
@@ -376,16 +378,6 @@ pub fn walk_vector_output<W: VectorWriter>(geometry: &FittedGeometry, options: &
                         writer.line(&corners[i], &corners[(i+1)%4], if i==0 { START_OUTER } else { START_CONTINUE })?;
                     }
                 }
-                Some(PaintSupport::Joined { front }) => {
-                    let mut kind = START_OUTER;
-                    for (face, first, len) in joined_arcs(regions, region, *front).expect("validated layer union") {
-                        let edges = &regions[face].edges;
-                        for i in 0..len {
-                            emit_edge(writer, face, &edges[(first+i)%edges.len()], false, kind)?;
-                            kind = START_CONTINUE;
-                        }
-                    }
-                }
                 Some(PaintSupport::Outline) | None => {
                     for (index, edge) in shape.edges.iter().enumerate() {
                         emit_edge(writer, region, edge, false, if index == 0 { START_OUTER } else { START_CONTINUE })?;
@@ -456,12 +448,10 @@ fn validate_fitted_geometry(geometry: &FittedGeometry, format: &str) -> Result<(
     if nodes.is_empty() || regions.is_empty() || *cubic_storage_slots > 0x7fffffff {
         return fail(format!("{format} needs a completed fitted graph."));
     }
-    if geometry.layers.as_ref().is_some_and(|layers| layers.iter().any(|l| l.region >= regions.len()
+    if geometry.layers.as_ref().is_some_and(|plan| plan.stack.iter().any(|l| l.region >= regions.len()
         || l.covers.iter().any(|&id| id >= regions.len()) || match l.support {
             PaintSupport::Rectangle([x,y,right,bottom]) => x >= right || y >= bottom,
             PaintSupport::Outline => false,
-            PaintSupport::Joined { front } => front >= regions.len() || !l.covers.contains(&front)
-                || joined_arcs(regions,l.region,front).is_none(),
         })) {
         return fail(format!("{format} needs valid paint-layer bounds and region indices."));
     }

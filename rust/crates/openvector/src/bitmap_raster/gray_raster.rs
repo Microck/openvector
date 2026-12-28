@@ -37,11 +37,40 @@ pub struct Outline {
     pub contours: Vec<i32>,
 }
 
+impl Outline {
+    pub(super) fn bounds(&self) -> [i32; 4] {
+        let Some(first) = self.points.first() else {
+            return [0; 4];
+        };
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (first[0], first[0], first[1], first[1]);
+        for &[x, y] in &self.points[1..] {
+            if x < min_x { min_x = x; }
+            if x > max_x { max_x = x; }
+            if y < min_y { min_y = y; }
+            if y > max_y { max_y = y; }
+        }
+        [min_x >> 6, min_y >> 6, max_x.wrapping_add(63) >> 6, max_y.wrapping_add(63) >> 6]
+    }
+}
+
+/// Keep the subdivision scale of the full drawing while emitting spans
+/// relative to the visible rectangle.
+#[derive(Clone, Copy)]
+pub(super) struct Window {
+    pub(super) bounds: [i32; 2],
+    pub(super) clip: [i32; 4],
+}
+
 #[derive(Clone, Copy, Default)]
 struct Cell { x: i32, cover: i32, area: i32, next: i32 }
 
 #[derive(Clone, Copy, Default)]
-struct Span { x: i16, len: u16, y: i16, coverage: u8 }
+pub(super) struct Span {
+    pub(super) x: i16,
+    pub(super) len: u16,
+    pub(super) y: i16,
+    pub(super) coverage: u8,
+}
 
 #[inline] fn trunc(x: i32) -> i32 { x >> PIXEL_BITS }
 #[inline] fn subpixels(x: i32) -> i32 { x.wrapping_shl(PIXEL_BITS as u32) }
@@ -58,7 +87,7 @@ struct Worker<'a> {
     bez_stack: [[i32; 2]; 32 * 3 + 1],
     lev_stack: [i32; 32],
     even_odd: bool,
-    clip: [i32; 4],
+    window: Window,
     gray_spans: [Span; MAX_GRAY_SPANS],
     num_gray_spans: usize,
     band_size: i32,
@@ -69,29 +98,10 @@ struct Worker<'a> {
     buffer_size: i32,
     ycells: Vec<i32>,
     ycount: i32,
-    pixels: &'a mut [u8],
-    width: usize,
+    spans: &'a mut Vec<Span>,
 }
 
 impl Worker<'_> {
-    fn compute_cbox(&mut self, outline: &Outline) {
-        let Some(first) = outline.points.first() else {
-            self.min_ex = 0; self.max_ex = 0; self.min_ey = 0; self.max_ey = 0;
-            return;
-        };
-        let (mut min_x, mut max_x, mut min_y, mut max_y) = (first[0], first[0], first[1], first[1]);
-        for &[x, y] in &outline.points[1..] {
-            if x < min_x { min_x = x; }
-            if x > max_x { max_x = x; }
-            if y < min_y { min_y = y; }
-            if y > max_y { max_y = y; }
-        }
-        self.min_ex = min_x >> 6;
-        self.min_ey = min_y >> 6;
-        self.max_ex = max_x.wrapping_add(63) >> 6;
-        self.max_ey = max_y.wrapping_add(63) >> 6;
-    }
-
     fn find_cell(&mut self) -> Option<usize> {
         let mut x = self.ex;
         if x > self.max_ex { x = self.max_ex; }
@@ -380,10 +390,7 @@ impl Worker<'_> {
     fn line_to(&mut self, to: [i32; 2]) { self.render_line(upscale(to[0]), upscale(to[1])); }
 
     fn flush_spans(&mut self) {
-        for span in &self.gray_spans[..self.num_gray_spans] {
-            let start = span.y as isize as usize * self.width + span.x as isize as usize;
-            self.pixels[start..start + span.len as usize].fill(span.coverage);
-        }
+        self.spans.extend_from_slice(&self.gray_spans[..self.num_gray_spans]);
     }
 
     fn hline(&mut self, mut x: i32, mut y: i32, area: i32, acount: i32) {
@@ -395,8 +402,8 @@ impl Worker<'_> {
         } else if coverage >= 256 {
             coverage = 255;
         }
-        y = y.wrapping_add(self.min_ey);
-        x = x.wrapping_add(self.min_ex);
+        y = y.wrapping_add(self.min_ey - self.window.clip[1]);
+        x = x.wrapping_add(self.min_ex - self.window.clip[0]);
         if x >= 32768 { x = 32767; }
         if coverage == 0 { return; }
         if self.num_gray_spans > 0 {
@@ -488,8 +495,10 @@ impl Worker<'_> {
 
     fn convert_glyph(&mut self, outline: &Outline) -> i32 {
         self.num_gray_spans = 0;
-        self.compute_cbox(outline);
-        let [x_min, y_min, x_max, y_max] = self.clip;
+        [self.min_ex, self.min_ey, self.max_ex, self.max_ey] = outline.bounds();
+        let [w, h] = self.window.bounds;
+        let extent = (self.max_ex.min(w) - self.min_ex.max(0)).max(self.max_ey.min(h) - self.min_ey.max(0));
+        let [x_min, y_min, x_max, y_max] = self.window.clip;
         if self.max_ex <= x_min || self.min_ex >= x_max || self.max_ey <= y_min || self.min_ey >= y_max { return 0; }
         if self.min_ex < x_min { self.min_ex = x_min; }
         if self.min_ey < y_min { self.min_ey = y_min; }
@@ -500,8 +509,8 @@ impl Worker<'_> {
         self.conic_level = 32;
         self.cubic_level = 16;
         let mut level = 0;
-        if self.count_ex > 24 || self.count_ey > 24 { level += 1; }
-        if self.count_ex > 120 || self.count_ey > 120 { level += 1; }
+        if extent > 24 { level += 1; }
+        if extent > 120 { level += 1; }
         self.conic_level <<= level;
         self.cubic_level <<= level;
         let mut num_bands = (self.max_ey - self.min_ey) / self.band_size;
@@ -575,11 +584,10 @@ fn split_cubic(base: &mut [[i32; 2]]) {
     }
 }
 
-/// `ov_coverage`: render one outline's anti-aliased coverage directly into
-/// `pixels` (one byte per position) using a `pool_size`-byte render pool.
+/// Render one outline as horizontal spans using a `pool_size`-byte pool.
 /// Returns 0, `ROTTEN_GLYPH` when the pool cannot hold a one-row band, or
 /// another upstream status. Spans flushed before a failure stay written.
-pub fn coverage(width: i32, height: i32, outline: &Outline, even_odd: bool, pixels: &mut [u8], pool_size: i32) -> i32 {
+pub(super) fn coverage(window: Window, outline: &Outline, even_odd: bool, spans: &mut Vec<Span>, pool_size: i32) -> i32 {
     // gray_raster_reset
     if pool_size < CONTROL_BYTES + 2048 { return INVALID_ARGUMENT; }
     let buffer_size = (pool_size - CONTROL_BYTES) & !(CELL_BYTES - 1);
@@ -596,12 +604,12 @@ pub fn coverage(width: i32, height: i32, outline: &Outline, even_odd: bool, pixe
         cells: Vec::new(), max_cells: 0,
         x: 0, y: 0, last_ey: 0,
         bez_stack: [[0; 2]; 32 * 3 + 1], lev_stack: [0; 32],
-        even_odd, clip: [0, 0, width, height],
+        even_odd, window,
         gray_spans: [Span::default(); MAX_GRAY_SPANS], num_gray_spans: 0,
         band_size, band_shoot: 0, conic_level: 0, cubic_level: 0,
         overflow: false, buffer_size,
         ycells: Vec::new(), ycount: 0,
-        pixels, width: width as usize,
+        spans,
     };
     worker.convert_glyph(outline)
 }

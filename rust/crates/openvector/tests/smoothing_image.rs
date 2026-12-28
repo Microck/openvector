@@ -1,6 +1,6 @@
 mod common;
 mod smoothing_support;
-use openvector::smoothing::{smoothing_line_search, smoothing_objective, smoothing_optimize};
+use openvector::smoothing::{smoothing_objective, smoothing_optimize};
 use serde_json::json;
 use smoothing_support::*;
 use std::collections::BTreeSet;
@@ -17,20 +17,6 @@ fn image_objectives_match_all_2799_native_states() {
         input.image_model = Some(&mut model);
         let actual = smoothing_objective(&mut input).unwrap();
         assert_same(&json!({"energy": actual.energy, "gradient": actual.gradient}), &fx["expected"], &format!("image objective {index}"));
-    }
-}
-
-#[test]
-fn image_line_searches_match_all_3312_native_controllers() {
-    let reference = common::read_json("smoothing-image-line-search-reference.json");
-    let cases = reference["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 3312);
-    for (index, fx) in cases.iter().enumerate() {
-        let owned = Owned::new(fx);
-        let mut model = image_model(fx);
-        let mut input = owned.input(fx);
-        input.image_model = Some(&mut model);
-        assert_same(&smoothing_line_search(&mut input).unwrap().to_json(), &fx["expected"], &format!("image line search {index}"));
     }
 }
 
@@ -102,13 +88,10 @@ fn image_binding_validation_preserves_the_persistent_cache() {
         input.image_model = Some(&mut model);
         assert!(smoothing_objective(&mut input).is_err());
     }
-    let direction = vec![0.0; owned.geometry.nodes.len() * 2];
     let mut input = owned.input(fx);
     input.image_model = Some(&mut model);
     input.width += 1.0;
-    input.direction = &direction;
-    input.epsilon = 0.01;
-    assert!(smoothing_line_search(&mut input).is_err());
+    assert!(smoothing_optimize(&mut input, None).is_err());
     let mut moved = Owned::new(fx);
     let positions = f64s(&fx["positions"][1]);
     for (node, pair) in moved.geometry.nodes.iter_mut().zip(positions.chunks_exact(2)) { node.x = pair[0]; node.y = pair[1]; }

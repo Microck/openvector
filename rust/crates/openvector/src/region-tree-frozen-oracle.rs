@@ -8,6 +8,7 @@ struct CodingCost {
     noise_variance: f64,
     region_bits: f64,
     ramp_bits: f64,
+    resolved: bool,
 }
 fn energy(p: Channels) -> f64 {
     (0..3).map(|i| p[i] * p[i] + (p[i] - p[3]).powi(2)).sum()
@@ -65,8 +66,12 @@ impl SpatialMoments {
             (yy, xx, self.paint[1], self.paint[0])
         };
         let determinant = a * b - xy * xy;
+        let two_samples = 0.25 * n as f64 * (1. + 1e-9);
+        if prior.resolved && a <= two_samples {
+            return flat;
+        }
         let x = u.map(|v| v / a.sqrt());
-        let y = if determinant > a * b * f64::EPSILON {
+        let y = if determinant > a * b * f64::EPSILON && !(prior.resolved && determinant / a <= two_samples) {
             std::array::from_fn(|c| (v[c] - xy * u[c] / a) / (determinant / a).sqrt())
         } else {
             [0.; 3]
@@ -82,7 +87,7 @@ impl SpatialMoments {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Node {
     spatial: SpatialMoments,
     n: usize,
@@ -249,16 +254,18 @@ pub(super) fn partition(
     // A separately editable closed contour needs a paint and at least three
     // vertices, each with two coordinates stored to a hundredth of a pixel.
     drop(details);
-    let prior = CodingCost {
+    let mut prior = CodingCost {
         noise_variance: variance,
         // A new connected paint needs a grid seed and BGRA. Shared boundaries
         // are already charged in gain(). A ramp adds an endpoint RGB and axis.
         region_bits: 32. + ((r.width + 1) as f64 * (r.height + 1) as f64).log2(),
         ramp_bits: 24. + (2. * r.width as f64 * r.height as f64).log2(),
+        resolved: false,
     };
     for node in &mut nodes {
         node.bits = node.spatial.bits(node.n, node.scatter, prior);
     }
+    let plateaus = nodes.clone();
     let mut merged = 0;
     loop {
         for (a, n) in nodes.iter().enumerate() {
@@ -266,7 +273,7 @@ pub(super) fn partition(
                 enqueue(&nodes, &mut heap, a, b, len, prior);
             }
         }
-        if heap.is_empty() {
+        if heap.is_empty() && prior.resolved {
             break;
         }
         while let Some(pair) = heap.pop() {
@@ -308,6 +315,45 @@ pub(super) fn partition(
                 enqueue(&nodes, &mut heap, a, j, length, prior);
             }
         }
+        // The merge above has settled. A region that still needs a ramp across two
+        // samples goes back to its plateaus, then merging resumes without such ramps.
+        if !prior.resolved {
+            for i in 0..parent.len() {
+                while parent[parent[i]] != parent[i] {
+                    parent[i] = parent[parent[i]];
+                }
+            }
+            prior.resolved = true;
+            let roots = parent.clone();
+            for (i, &root) in roots.iter().enumerate() {
+                if i == root {
+                    let bits = nodes[i].spatial.bits(nodes[i].n, nodes[i].scatter, prior);
+                    if bits > nodes[i].bits {
+                        for j in (0..roots.len()).filter(|&j| roots[j] == root) {
+                            parent[j] = j;
+                            nodes[j] = plateaus[j].clone();
+                        }
+                    } else {
+                        nodes[i].bits = bits;
+                    }
+                }
+            }
+            for node in &mut nodes {
+                node.neighbors.clear();
+            }
+            for p in 0..count {
+                for q in [(p % r.width + 1 < r.width).then_some(p + 1), (p + r.width < count).then_some(p + r.width)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let (a, b) = (parent[labels[p]], parent[labels[q]]);
+                    if a != b {
+                        *nodes[a].neighbors.entry(b).or_default() += 1;
+                        *nodes[b].neighbors.entry(a).or_default() += 1;
+                    }
+                }
+            }
+        }
     }
     for i in 0..parent.len() {
         let mut j = i;
@@ -347,9 +393,9 @@ mod tests {
         let raster = Raster { width: 14, height: 3, bgra: &bgra };
         let labels = partition(raster, &mut |_, _| Ok(())).unwrap();
         let expected = [
-            0, 0, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5, 5, 6,
-            0, 0, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5, 5, 6,
-            0, 1, 1, 2, 3, 3, 5, 5, 5, 5, 5, 5, 5, 6,
+            0, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 7,
+            0, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 7,
+            8, 1, 2, 3, 4, 4, 6, 6, 6, 6, 6, 6, 6, 7,
         ];
         assert_eq!(labels, expected);
     }

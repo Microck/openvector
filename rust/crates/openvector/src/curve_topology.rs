@@ -68,13 +68,17 @@ fn loops(c: &Curve, old: &Curve) -> bool {
     parts
         .iter()
         .enumerate()
-        .any(|(i, p)| parts[..i].iter().any(|q| interior_contact(p, q, 0)))
+        .any(|(i, p)| parts[..i].iter().any(|q| intersects(p, q)))
 }
 
-// Lyon excludes coincident curves and collinear overlaps. For a straight
-// boundary also check the other curve's endpoints: its control box can touch
-// the line without overlapping it. Endpoint-to-endpoint joins are fixed.
 fn intersects(a: &Curve, b: &Curve) -> bool {
+    interior_contact(a, b, 0)
+}
+
+// Lyon excludes coincident arcs and collinear overlaps. Subdivision can
+// also put a crossing at a new endpoint whose control box just touches
+// a line. Check endpoints at every depth.
+fn interior_contact(a: &Curve, b: &Curve, depth: u32) -> bool {
     if a == b || *a == b.flip() {
         return true;
     }
@@ -108,11 +112,7 @@ fn intersects(a: &Curve, b: &Curve) -> bool {
             return lo.max(c.min(d)) < hi.min(c.max(d));
         }
     }
-    interior_contact(a, b, 0)
-}
-// A shared knot is a known intersection. Keep it out of the numerical root
-// solver: split only the pieces whose control hulls still meet at the knot.
-fn interior_contact(a: &Curve, b: &Curve, depth: u32) -> bool {
+    // Separate the known join before solving for other intersections.
     let (a, b) = if a.from == b.from {
         (*a, *b)
     } else if a.from == b.to {
@@ -124,9 +124,6 @@ fn interior_contact(a: &Curve, b: &Curve, depth: u32) -> bool {
     } else {
         return !a.cubic_intersections_t(b).is_empty();
     };
-    if a == b {
-        return true;
-    }
     let rays = |s: &Curve| [s.ctrl1 - s.from, s.ctrl2 - s.from, s.to - s.from];
     let (u, v) = (rays(&a), rays(&b));
     let tangent = |r: &[lyon_geom::Vector<f64>; 3]| {
@@ -159,6 +156,47 @@ fn interior_contact(a: &Curve, b: &Curve, depth: u32) -> bool {
         || interior_contact(&a0, &b1, depth + 1)
         || interior_contact(&a1, &b0, depth + 1)
         || interior_contact(&a1, &b1, depth + 1)
+}
+
+/// Contours of a single paint level can have holes but cannot cross. Use
+/// their saved coordinates because rounding can change a near contact.
+pub(super) fn crossing_arcs(rings: &[crate::paint_layers::Ring]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut hits = Vec::new();
+    for (r, ring) in rings.iter().enumerate() {
+        let mut start = ring.last().unwrap();
+        for (i, end) in ring.iter().enumerate() {
+            let &[a, b, c, d, x, y] = end;
+            let arc = cubic(&[start[4], start[5], a, b, c, d, x, y].map(|v| v as f64));
+            start = end;
+            if arc.from == arc.to && arc.ctrl1 == arc.to && arc.ctrl2 == arc.to {
+                continue;
+            }
+            if loops(&arc, &arc) {
+                hits.push((r, i));
+            }
+            spans.push((arc.fast_bounding_box(), arc, (r, i)));
+        }
+    }
+    spans.sort_unstable_by(|a, b| a.0.min.x.total_cmp(&b.0.min.x));
+    for (index, (a, c, j)) in spans.iter().enumerate() {
+        for (b, d, k) in &spans[index + 1..] {
+            if b.min.x > a.max.x {
+                break;
+            }
+            // Adjacent arcs share an end and a start. Two departures
+            // from one vertex in the same ring pinch the contour.
+            if b.min.y <= a.max.y
+                && a.min.y <= b.max.y
+                && (j.0 == k.0 && c.from == d.from || intersects(c, d))
+            {
+                hits.extend([*j, *k]);
+            }
+        }
+    }
+    hits.sort_unstable();
+    hits.dedup();
+    hits
 }
 
 struct Edge {
@@ -352,6 +390,32 @@ mod tests {
         assert!(!intersects(&line, &arc.flip()));
         arc.to.y = -1.;
         assert!(intersects(&line.flip(), &arc));
+    }
+
+    #[test]
+    fn rejects_a_second_departure_from_a_vertex_in_one_ring() {
+        let square = vec![
+            [0, 0, 16, 0, 16, 0],
+            [16, 0, 16, 16, 16, 16],
+            [16, 16, 0, 16, 0, 16],
+            [0, 16, 0, 0, 0, 0],
+        ];
+        let lobe = [0, -1, -1, 0, 0, 0];
+        // A shared endpoint of separate rings is allowed.
+        assert!(crossing_arcs(&[square.clone(), vec![lobe]]).is_empty());
+        let mut folded = square;
+        folded.push(lobe);
+        assert_eq!(crossing_arcs(&[folded]), vec![(0, 0), (0, 4)]);
+    }
+
+    #[test]
+    fn subdivision_keeps_a_crossing_at_the_new_endpoint() {
+        // The curve meets the vertical segment again at (0, -1.5).
+        // Splitting it in half puts that intersection on both new ends.
+        let arc = cubic(&[0., 0., 1., 0., 0., -3., -3., -3.]);
+        let line = cubic(&[0., 0., 0., 0., 0., -2., 0., -2.]);
+        assert!(intersects(&arc, &line));
+        assert!(intersects(&line.flip(), &arc.flip()));
     }
 
     #[test]

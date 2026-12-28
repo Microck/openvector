@@ -187,10 +187,13 @@ mod tests {
         {
             use crate::paint_layers::{PaintLayer, PaintSupport};
             let mut layered = geometry.clone();
-            layered.layers = Some(vec![
-                PaintLayer { region: 0, support: PaintSupport::Outline, covers: vec![1, 2] },
-                PaintLayer { region: 1, support: PaintSupport::Outline, covers: vec![2] },
-            ]);
+            layered.layers = Some(crate::paint_layers::LayerPlan {
+                stack: vec![
+                    PaintLayer { region: 0, support: PaintSupport::Outline, covers: vec![1, 2] },
+                    PaintLayer { region: 1, support: PaintSupport::Outline, covers: vec![2] },
+                ],
+                surface: None,
+            });
             let mut input = VectorOutputInput::new(&layered, 12, 12);
             let visible = export_document_svg(&input).unwrap();
             assert_eq!(visible.matches(crate::document_svg::PEER_GROUP).count(), 3);

@@ -2,7 +2,7 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::{Duration, Inst
 use gpui::{prelude::*, App, Bounds, Context, Div, ExternalPaths, FocusHandle, Focusable, KeyDownEvent, KeyUpEvent, MouseButton, PathPromptOptions, RenderImage, Role, Stateful, Window, canvas, div, img, px, rgb};
 use openvector::{batch_queue::{BatchQueue, BatchSnapshot, OverwriteDecision}, document_controls::DocumentSettings};
 use serde_json::{Value, json};
-use crate::{controls::{button, icon_button, unfilled_button, primary_button, group, segmented, hint, row, section}, jobs::{Bitmap, Command, DocumentView, Event, SourceOrigin, Worker}, preferences::Preferences, theme, viewer::{geometry::{Axis, Point, Size, ViewerView}, input::{self, LayerAvailability, ViewerInput, ViewerKey, KeyPhase, tool}, zoom}, wizard::{Page, Wizard, AdvancedControls, AutoUpdate, page_controls_changed, page_needs_update}};
+use crate::{controls::{button, icon_button, unfilled_button, primary_button, group, segmented, hint, row, section}, jobs::{Bitmap, Command, DocumentView, Event, SourceOrigin, Worker}, preferences::Preferences, theme, viewer::{geometry::{Axis, Point, Size, ViewerView}, input::{self, LayerAvailability, ViewerInput, ViewerKey, KeyPhase, tool}, paint::SurfaceView, zoom}, wizard::{Page, Wizard, AdvancedControls, AutoUpdate, page_controls_changed, page_needs_update}};
 #[path = "app_workflows.rs"]
 mod workflows;
 use workflows::{Form, WorkflowAction, Workflows};
@@ -113,6 +113,7 @@ pub struct OpenVectorApp {
     /// Source layer, converted once per loaded source. The segmentation layer
     /// is owned by `document`.
     source_image: Option<Arc<RenderImage>>,
+    surface_view: SurfaceView,
     focus: FocusHandle,
     dialog_focus: FocusHandle,
     restore_focus: Option<FocusHandle>,
@@ -175,7 +176,7 @@ impl OpenVectorApp {
             preferences, workflows, worker, pending: VecDeque::new(), pending_processing: 0, in_flight: None, destination: None, busy_since: None,
             automatic: AutoUpdate::default(), automatic_task: None,
             drag_result: drag_result::DragResult::default(),
-            source_image: None, focus: cx.focus_handle(), dialog_focus: cx.focus_handle(),
+            source_image: None, surface_view: SurfaceView::default(), focus: cx.focus_handle(), dialog_focus: cx.focus_handle(),
             confirmation_cancel: cx.focus_handle().tab_stop(true), confirmation_message: None,
             restore_focus: None, dialog: None, viewport: Bounds::default(), dragging: None, pointer_buttons: 0,
             zoom_bounds: Bounds::default(), zoom_dragging: false,
@@ -288,6 +289,10 @@ impl OpenVectorApp {
         self.pending_processing = 0;
     }
     fn poll(&mut self, cx: &mut Context<Self>) {
+        match self.surface_view.receive(&mut self.workflows.released_images) {
+            Ok(repaint) => if repaint { cx.notify(); },
+            Err(error) => self.fail(error, cx),
+        }
         loop {
             let event = self.worker.as_ref().map(|worker| worker.events.try_recv());
             let event = match event {
@@ -347,6 +352,7 @@ impl OpenVectorApp {
                             if let Some(directory) = document.filename.parent() { self.source_directory = directory.into(); }
                         }
                         self.workflows.released_images.extend(self.source_image.replace(document.source.clone()));
+                        self.surface_view.clear(&mut self.workflows.released_images);
                         self.view.image = Size::new(document.width as f64, document.height as f64);
                         if self.batch.is_none() {
                             let recommended = openvector::image_resize::source_shrink_dimensions(document.width, document.height);
@@ -462,6 +468,7 @@ impl OpenVectorApp {
         self.scrollbar_interaction = None;
         self.drag_result.invalidate();
         self.workflows.released_images.extend(self.source_image.take());
+        self.surface_view.clear(&mut self.workflows.released_images);
         self.workflows.released_images.extend(self.document.take().and_then(|document| document.segments));
     }
     fn page_changed(&mut self, cx: &mut Context<Self>) {
@@ -1532,8 +1539,10 @@ impl OpenVectorApp {
                         f32::from(event.position.y - app.viewport.origin.y) as f64 - app.view.area.height / 2.0);
                     app.view = zoom::wheel(&app.view, angle, anchor); cx.notify();
                 }))
-                .when(layer != 2, |d| d.children(image.map(|image| img(image).absolute().left(px(self.view.origin.x as f32)).top(px(self.view.origin.y as f32))
+                // The bitmap stands in until the first drawing of a painted surface is ready.
+                .when(layer != 2 || self.surface_view.waiting(), |d| d.children(image.map(|image| img(image).absolute().left(px(self.view.origin.x as f32)).top(px(self.view.origin.y as f32))
                     .w(px((self.view.image.width * self.view.zoom) as f32)).h(px((self.view.image.height * self.view.zoom) as f32)))))
+                .children((layer == 2).then(|| self.surface_view.element(&self.view)).flatten())
                 .child(paint)
                 .when(self.document.is_none(), |d| d.child(div().absolute().inset_0().flex().items_center().justify_center().text_color(rgb(theme::MUTED)).flex_col().gap_3().child(gpui::svg().path("image").size(px(40.0)).text_color(rgb(theme::MUTED)))
                     .child("Turn an image into editable vectors")
@@ -1599,6 +1608,16 @@ impl OpenVectorApp {
             self.activation = Some(cx.observe_window_activation(window, |app, window, cx| {
                 if !window.is_window_active() { app.input.release_keys(); cx.notify(); }
             }));
+        }
+        if let Err(error) = self.surface_view.update(
+            self.document.as_ref().and_then(|document| document.display_vectors.as_ref()),
+            self.batch.is_none() && self.input.snapshot().current_layer == 2,
+            &self.view,
+            window.scale_factor(),
+            &mut self.workflows.released_images,
+        ) {
+            self.error = true;
+            self.status = error;
         }
         // Images removed since the last frame cannot be painted by this one.
         // Some(window) also reaches this window, which is leased during render.

@@ -20,7 +20,7 @@ pub(super) fn interior_sample(contour: &[usize], edge: &FittedEdge, node: usize)
     (1..length).map(|offset| (first + offset) % len).find(|&sample| contour[sample] == node)
 }
 
-/// Publish both sides of each split together. The original slot stays with
+/// Publish every side of each split together. The original slot stays with
 /// the first child, so unrelated curve IDs, contour samples and regions stay stable.
 pub(super) fn publish_splits(g: &mut FittedGeometry, splits: &[SourceSplit]) -> Option<()> {
     if splits.is_empty() { return Some(()); }
@@ -62,7 +62,8 @@ pub(super) fn publish_splits(g: &mut FittedGeometry, splits: &[SourceSplit]) -> 
     }
     for (i, split) in splits.iter().enumerate() {
         slots[split.slot]?;
-        if occurrences[i] != [1, 1] {
+        // The face around an island holds no edge of its outline.
+        if !matches!(occurrences[i], [1, 0 | 1]) {
             return None;
         }
     }
@@ -143,5 +144,23 @@ mod tests {
         assert_eq!(g.regions[0].edges, [[0,1,1,0,1,0,1], [1,1,1,1,2,1,2]]);
         assert_eq!(g.regions[1].edges, [[1,2,0,2,1,0,1], [0,2,0,1,0,1,2]]);
         assert_eq!((g.nodes[1].x, g.nodes[1].y, g.nodes[1].kind), (1.25, 1., 4));
+    }
+
+    #[test]
+    fn an_island_is_split_on_its_only_side() {
+        let nodes = [(1., 0.), (1., 1.), (1., 2.)].into_iter().enumerate().map(|(i, (x, y))| {
+            FitNode { x, y, kind: if i == 1 { 2 } else { 4 }, cubic: if i == 1 { 0 } else { -1 } }
+        }).collect();
+        let mut g = FittedGeometry {
+            layers: None, cubic_storage_slots: 1, nodes,
+            cubics: vec![Cubic { index: 0, points: [1.,0.,1.,0.5,1.,1.5,1.,2.] }],
+            regions: vec![FitRegion {
+                bgra: [0; 4], color_index: 0, parent: 1, pixel_count: 1,
+                contour: vec![0, 1, 2], boundary: Vec::new(), edges: vec![[0, 1, 1, 0, 2, 0, 2]],
+            }],
+        };
+        let change = SourceSplit { slot: 0, node: 1, curves: [[1.,0.,1.,0.3,1.,0.7,1.,1.], [1.,1.,1.,1.3,1.,1.7,1.,2.]] };
+        publish_splits(&mut g, &[change]).unwrap();
+        assert_eq!(g.regions[0].edges, [[0, 1, 1, 0, 1, 0, 1], [1, 1, 1, 1, 2, 1, 2]]);
     }
 }

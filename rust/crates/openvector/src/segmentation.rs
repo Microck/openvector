@@ -379,8 +379,9 @@ pub(crate) fn segment_local(
     } else {
         proposed
     };
-    crate::scene_paints::remove_mixtures(raster, &mut labels);
-    let (colors, labels) = crate::scene_paints::fit(raster, &labels, suggestions);
+    let lines = crate::scene_paints::remove_mixtures(raster, &mut labels);
+    let (colors, mut labels) = crate::scene_paints::fit(raster, &labels, &lines, suggestions);
+    crate::scene_paints::join_corners(raster, &mut labels, &colors);
     let regions = RegionOptimizer::owned(raster, labels, settings.final_, 0, Some(colors.clone()));
     finish(regions, colors, settings.final_, &mut sink)
 }

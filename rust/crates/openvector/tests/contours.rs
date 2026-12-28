@@ -133,3 +133,26 @@ fn geometry_json_rejects_lossy_numeric_identifiers_and_byte_values() {
     let decoded = Geometry::from_json(base).unwrap();
     assert_eq!(serde_json::to_value(&decoded).unwrap(), decoded.to_json());
 }
+
+/// Region 1 is a ring that touches itself at a corner, next to where its outline starts.
+/// The outline runs in through that corner, around region 2 and out again.
+#[test]
+fn an_outline_passes_a_corner_it_touches_twice() {
+    let indices = [
+        0, 0, 0, 0, 0,
+        0, 0, 1, 1, 0,
+        0, 1, 2, 1, 0,
+        0, 1, 1, 1, 0,
+        0, 0, 0, 0, 0,
+    ];
+    let geometry = extract_contours(&ContourInput {
+        width: 5., height: 5., indices: &indices, counts: &[17, 7, 1], color_indices: &[0, 0, 0],
+        palette: &[0., 0., 0., 1.], anti_alias: Some(true),
+    }).unwrap();
+    let outline: Vec<_> = geometry.regions[1].contour.iter().map(|&i| (geometry.nodes[i].x, geometry.nodes[i].y)).collect();
+    assert_eq!(outline.len(), 16, "{outline:?}");
+    assert_eq!(outline.iter().filter(|&&corner| corner == (2., 2.)).count(), 2);
+    for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        assert_eq!((a.0 - b.0).abs() + (a.1 - b.1).abs(), 1., "{outline:?}");
+    }
+}

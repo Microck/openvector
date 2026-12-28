@@ -60,6 +60,15 @@ struct Span {
     alternatives: usize,
 }
 
+impl Span {
+    /// Each piece has two free handles, and a column of pixels gives one height.
+    /// With a single column on a side, its handles could swing the piece either way.
+    fn shows_both_sides(&self) -> bool {
+        self.columns.iter().filter(|c| c.x + 1. <= self.split).count() >= 2
+            && self.columns.iter().filter(|c| c.x >= self.split).count() >= 2
+    }
+}
+
 fn mix(a: Point, b: Point, t: f64) -> Point {
     std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
 }
@@ -97,7 +106,7 @@ fn sample_at_x(curve: &[f64; 8], x: f64) -> (f64, Point) {
 fn turn(previous: Point, center: Point, next: Point) -> f64 {
     let [u, v] = std::array::from_fn::<_, 2, _>(|i| center[i] - previous[i]);
     let [x, y] = std::array::from_fn::<_, 2, _>(|i| next[i] - center[i]);
-    let denominator = u.hypot(v) * x.hypot(y);
+    let denominator = libm::hypot(u, v) * libm::hypot(x, y);
     if denominator > 0. { 1. - ((u * x + v * y) / denominator).clamp(-1., 1.) } else { 0. }
 }
 
@@ -188,6 +197,23 @@ fn model<const N: usize>(span: &Span, x: f64) -> (f64, [f64; N]) {
         base = u * y0 + z * y1;
         weights[0] = v;
         weights[1] = w;
+    } else if N == 4 {
+        // Two pieces that share a tangent: [near handle, join, slope, far handle].
+        if x < span.split {
+            let step = (span.split - a) / 3.;
+            let [u, v, w, z] = basis((x - a) / (span.split - a));
+            base = u * y0;
+            weights[0] = v;
+            weights[1] = w + z;
+            weights[2] = -w * step;
+        } else {
+            let step = (b - span.split) / 3.;
+            let [u, v, w, z] = basis((x - span.split) / (b - span.split));
+            base = z * y1;
+            weights[1] = u + v;
+            weights[2] = v * step;
+            weights[3] = w;
+        }
     } else if x < span.split {
         let [u, v, w, z] = basis((x - a) / (span.split - a));
         base = u * y0;
@@ -297,6 +323,58 @@ fn fit<const N: usize>(span: &Span, mut params: [f64; N], cancel: &AtomicBool) -
     Some((score, params))
 }
 
+/// Fit a corner at the split if the source supports one. A bend that one cubic
+/// cannot follow is not a corner, so two pieces that share a tangent compete too.
+fn corner(span: &Span, smooth: f64, cancel: &AtomicBool) -> Option<[f64; 5]> {
+    let samples = span.columns.iter().map(|c| c.observations.len()).sum::<usize>() as f64;
+    // A column shows one height of the edge, however many rows it has. The corner's
+    // five parameters can match that many heights exactly on any edge, by a zigzag if
+    // need be. Only the heights beyond those count as evidence.
+    let heights = span.columns.len().saturating_sub(5) as f64;
+    // Added freedom must repay its parameters (BIC) against the quantization
+    // variance and against the residual variance that this span itself shows.
+    let repays = |simple: f64, sharp: f64, parameters: f64, alternatives: usize| {
+        let cost = parameters * libm::log(4. * samples) + 2. * libm::log(alternatives as f64);
+        sharp + cost / 12. < simple && heights * libm::log(simple / sharp) > cost
+    };
+    let (sharp, params) = fit(span, seed::<5>(span)?, cancel)?;
+    if !repays(smooth, sharp, 3., span.alternatives) { return None; }
+    let bend = seed::<4>(span).and_then(|p| fit(span, p, cancel));
+    // The bend already sits at the chosen split, so only the parameter counts.
+    // Without a fitted bend there is nothing to show that the corner is needed.
+    bend.is_some_and(|(bend, _)| repays(bend, sharp, 1., 1)).then_some(params)
+}
+
+/// The end of a square arm, drawn as one curve, has two corners and one cubic cannot
+/// shape both. The pixel boundary shows such an end as three straight runs, out,
+/// across and back. Cut the curve halfway across. The pieces still draw the same
+/// curve, and the coverage fit then moves each.
+fn square_end(
+    g: &FittedGeometry, contour: &[usize], edge: &FittedEdge, points: [Point; 4], grid: &[f32],
+) -> Option<(SourceSplit, SourceSplit)> {
+    let (first, last) = (edge[5] as usize, edge[6] as usize);
+    let count = if last >= first { last - first } else { contour.len() - first + last };
+    let at = |i: usize| contour[(first + i) % contour.len()];
+    let place = |i: usize| grid.get(2 * at(i)..2 * at(i) + 2).map(|p| [p[0], p[1]]);
+    let mut runs: Vec<([f32; 2], usize)> = Vec::new();
+    for i in 1..=count {
+        let (a, b) = (place(i - 1)?, place(i)?);
+        let step = [b[0] - a[0], b[1] - a[1]];
+        if runs.last().is_none_or(|run| run.0 != step) { runs.push((step, i - 1)); }
+    }
+    let [(out, _), (_, corner), (back, end)] = runs[..] else { return None; };
+    if out != [-back[0], -back[1]] { return None; }
+    let node = at((corner + end) / 2);
+    let curve = flatten(points);
+    let gap = |t: f64| {
+        let p = sample(&curve, t);
+        libm::hypot(p[0] - g.nodes[node].x, p[1] - g.nodes[node].y)
+    };
+    let t = (1..64).map(|i| f64::from(i) / 64.).min_by(|&a, &b| gap(a).total_cmp(&gap(b)))?;
+    let split = || SourceSplit { slot: edge[0] as usize, node, curves: split_at(points, t).map(flatten) };
+    Some((split(), split()))
+}
+
 fn candidate(
     g: &FittedGeometry,
     contour: &[usize],
@@ -306,6 +384,7 @@ fn candidate(
     source: &OwnedImage,
     labels: &[i32],
     field: &PaintField<'_>,
+    grid: &[f32],
     cancel: &AtomicBool,
     stats: &mut SearchStats,
 ) -> Option<(SourceSplit, SourceSplit)> {
@@ -316,7 +395,7 @@ fn candidate(
     let mut projected = points.map(orient);
     let mut faces = faces;
     if reversed { projected.reverse(); faces.swap(0, 1); }
-    if projected.windows(2).any(|pair| pair[0][0] > pair[1][0]) { return None; }
+    if projected.windows(2).any(|pair| pair[0][0] > pair[1][0]) { return square_end(g, contour, edge, points, grid); }
     let endpoints = [projected[0], projected[3]];
     let (node, split, alternatives) = choose_split(g, contour, edge, axis, endpoints[0][0], endpoints[1][0])?;
     // In image coordinates, the forward region is to the right of the directed
@@ -328,12 +407,10 @@ fn candidate(
     let parent = flatten(projected);
     let columns = observations(source, labels, field, faces, axis, &parent, cancel)?;
     let span = Span { endpoints, split, columns, alternatives };
-    if !span.columns.iter().any(|c| c.x + 1. <= split) || !span.columns.iter().any(|c| c.x >= split) {
-        return None;
-    }
+    if !span.shows_both_sides() { return None; }
     let samples = span.columns.iter().map(|c| c.observations.len()).sum::<usize>();
     stats.sampled_pixels += samples;
-    let penalty = (3. * (4. * samples as f64).ln() + 2. * (span.alternatives as f64).ln()) / 12.;
+    let penalty = (3. * libm::log(4. * samples as f64) + 2. * libm::log(span.alternatives as f64)) / 12.;
     let (parent_sse, lower_bound) = span.columns.iter().flat_map(|column| {
         column.observations.iter().map(|p| {
             let actual = coverage(&column.parent, p.row);
@@ -354,8 +431,7 @@ fn candidate(
         return None;
     }
     stats.compared += 1;
-    let (gain_model, fit) = fit(&span, seed::<5>(&span)?, cancel)?;
-    if gain_model + penalty >= smooth.min(parent_sse) { return None; }
+    let fit = corner(&span, smooth.min(parent_sse), cancel)?;
 
     let children = |a: Point, b: Point, controls: [f64; 2]| {
         let x = a[0];
@@ -379,7 +455,7 @@ fn candidate(
 }
 
 pub(super) fn proposals(
-    g: &FittedGeometry, source: &OwnedImage, labels: &[i32], field: &PaintField<'_>, cancel: &AtomicBool,
+    g: &FittedGeometry, source: &OwnedImage, labels: &[i32], field: &PaintField<'_>, grid: &[f32], cancel: &AtomicBool,
 ) -> Option<(Vec<SourceSplit>, Vec<SourceSplit>)> {
     #[cfg(not(target_arch = "wasm32"))]
     let timer = std::env::var_os("OV_DEV_COARSE_MODEL_STATS").map(|_| std::time::Instant::now());
@@ -404,16 +480,17 @@ pub(super) fn proposals(
             if edge[1] != 1 || edge[2] < 0 { continue; }
             stats.considered += 1;
             let slot = edge[0] as usize;
-            if references[slot] != [1, 1] { continue; }
-            let Some((twin_region, twin_edge)) = reverse[slot] else { continue; };
-            if twin_region != edge[2] as usize || twin_edge[2] != region as i64
-                || edge[3] != twin_edge[4] || edge[4] != twin_edge[3] { continue; }
+            // An island's outline runs once: the face around it holds no edge there.
+            let twin = reverse[slot];
+            if references[slot] != [1, u8::from(twin.is_some())] { continue; }
+            if twin.is_some_and(|(face, twin)| face != edge[2] as usize || twin[2] != region as i64
+                || edge[3] != twin[4] || edge[4] != twin[3]) { continue; }
             let c = &g.cubics[slots[slot]?];
             let faces = [region as i32, edge[2] as i32];
             if let Some((reference, new)) = candidate(
-                g, &face.contour, edge, c.points, faces, source, labels, field, cancel, &mut stats
+                g, &face.contour, edge, c.points, faces, source, labels, field, grid, cancel, &mut stats
             ) {
-                if super::source_split::interior_sample(&g.regions[twin_region].contour, twin_edge, new.node).is_none() {
+                if twin.is_some_and(|(face, twin)| super::source_split::interior_sample(&g.regions[face].contour, twin, new.node).is_none()) {
                     continue;
                 }
                 stats.accepted += 1;
@@ -464,5 +541,95 @@ mod tests {
         let (sharp, coordinates) = fit(&span, seed::<5>(&span).unwrap(), &cancel).unwrap();
         assert!(sharp + 10. < smooth);
         assert!((coordinates[2] - sharp_height).abs() < 0.01);
+    }
+
+    /// Render an outline to byte coverage, as an antialiased source shows it.
+    fn rendered(height: impl Fn(f64) -> f64) -> Span {
+        let endpoints = [[2., height(2.)], [22., height(22.)]];
+        let columns = (2..22).map(|x| {
+            let x = f64::from(x);
+            let source = QUADRATURE.map(|(u, _)| height(x + u));
+            // The parent cubic follows the outline to within half a pixel.
+            let parent = source.map(|y| y + 0.25);
+            let observations = (0..16).map(|row| Observation {
+                row: f64::from(row),
+                coverage: (255. * coverage(&source, f64::from(row))).round() / 255.,
+                contrast_squared: 4. * 255. * 255.,
+            }).collect();
+            Column { x, parent, observations }
+        }).collect();
+        Span { endpoints, split: 12., columns, alternatives: 19 }
+    }
+
+    fn finds_corner(span: &Span) -> bool {
+        let cancel = AtomicBool::new(false);
+        let (smooth, _) = fit(span, seed::<2>(span).unwrap(), &cancel).unwrap();
+        corner(span, smooth, &cancel).is_some()
+    }
+
+    #[test]
+    fn a_short_straight_edge_has_no_corner() {
+        // The ends of this five pixel span lie off a level edge at 5.23. Two pieces
+        // could still match every column, but only by swinging around the edge.
+        let endpoints = [[37., 5.24], [42., 4.78]];
+        let columns = (37..42).map(|x| Column {
+            x: f64::from(x),
+            parent: QUADRATURE.map(|(u, _)| 5.24 - 0.092 * (f64::from(x) + u - 37.)),
+            observations: (3..8).map(|row| Observation {
+                row: f64::from(row),
+                coverage: (f64::from(row) + 1. - 5.24 + f64::from(x % 2) * 0.02).clamp(0., 1.),
+                contrast_squared: 20_000.,
+            }).collect(),
+        }).collect();
+        let span = Span { endpoints, split: 39., columns, alternatives: 2 };
+        assert!(!finds_corner(&span));
+    }
+
+    #[test]
+    fn a_piece_needs_two_whole_columns() {
+        let cut_at = |split| Span { split, ..rendered(|x| 4. + 0.2 * (x - 12.).abs()) }.shows_both_sides();
+        assert!(cut_at(4.) && cut_at(12.) && cut_at(20.));
+        assert!(!cut_at(3.) && !cut_at(3.9) && !cut_at(21.));
+    }
+
+    #[test]
+    fn a_corner_needs_more_than_a_bend_one_cubic_cannot_follow() {
+        assert!(finds_corner(&rendered(|x| 4. + 0.2 * (x - 12.).abs())));
+        // A straight edge that runs into an arc, with one tangent at the join.
+        let bend = rendered(|x| 4. + 0.03 * (x - 12.).max(0.).powi(2));
+        let cancel = AtomicBool::new(false);
+        let (smooth, _) = fit(&bend, seed::<2>(&bend).unwrap(), &cancel).unwrap();
+        let (sharp, _) = fit(&bend, seed::<5>(&bend).unwrap(), &cancel).unwrap();
+        assert!(sharp + 10. < smooth, "one cubic alone would have called this a corner");
+        assert!(!finds_corner(&bend));
+    }
+
+    #[test]
+    fn a_square_end_is_cut_halfway_across_and_a_stepped_end_is_not() {
+        use crate::{contour_fitting::{Cubic, FitRegion}, fitting::FitNode};
+        let cut = |outline: &[[f32; 2]]| {
+            let last = outline.len() - 1;
+            let nodes = outline.iter().enumerate().map(|(i, p)| FitNode {
+                x: p[0].into(), y: p[1].into(), kind: if i % last == 0 { 4 } else { 2 }, cubic: if i % last == 0 { -1 } else { 0 },
+            }).collect();
+            let points = [[3., 0.], [-1., 0.], [-1., 4.], [3., 4.]];
+            let edge = [0, 1, 1, 0, last as i64, 0, last as i64];
+            let contour: Vec<_> = (0..=last).collect();
+            let g = FittedGeometry {
+                layers: None, cubic_storage_slots: 1, nodes,
+                cubics: vec![Cubic { index: 0, points: flatten(points) }],
+                regions: vec![FitRegion {
+                    bgra: [0; 4], color_index: 0, parent: 1, pixel_count: 1,
+                    contour: contour.clone(), boundary: Vec::new(), edges: vec![edge],
+                }],
+            };
+            square_end(&g, &contour, &edge, points, &outline.concat())
+        };
+        let square = [[3., 0.], [2., 0.], [1., 0.], [0., 0.], [0., 1.], [0., 2.], [0., 3.], [0., 4.], [1., 4.], [2., 4.], [3., 4.]];
+        let (_, split) = cut(&square).unwrap();
+        assert_eq!(split.node, 5);
+        assert_eq!(split.curves[0][6..], [0., 2.]);
+        let stepped = [[3., 0.], [2., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 2.], [0., 3.], [1., 3.], [1., 4.], [2., 4.], [3., 4.]];
+        assert!(cut(&stepped).is_none());
     }
 }

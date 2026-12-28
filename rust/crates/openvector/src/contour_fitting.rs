@@ -42,7 +42,7 @@ pub struct FitterSnapshot { pub cubic_storage_slots: usize, pub cubic_availabili
 #[serde(rename_all = "camelCase")]
 pub struct FittedGeometry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layers: Option<Vec<crate::paint_layers::PaintLayer>>,
+    pub layers: Option<crate::paint_layers::LayerPlan>,
     pub cubic_storage_slots: usize,
     pub cubics: Vec<Cubic>,
     pub nodes: Vec<FitNode>,
@@ -95,6 +95,7 @@ fn select_intervals(fitter: &mut ContourFitter, p: &FittingParameters,
             let start = marked_sample(nodes, contour, sample, -1, 0) as i64;
             let mut end = marked_sample(nodes, contour, sample, 1, 0) as i64;
             while end <= start { end += len; }
+            let unmarked = nodes[contour[start as usize]].kind == 0;
             let records = partition_contour_interval_cached(nodes, contour, start, end, p.stat_thresh_initial,
                 p.stat_thresh_final, p.max_iterations as i64, 0.5, &mut multiplier)?.records;
             let mut current = start;
@@ -125,8 +126,10 @@ fn select_intervals(fitter: &mut ContourFitter, p: &FittingParameters,
                 slots += 1;
                 i = following;
             }
-            nodes[contour[(start % len) as usize]].kind = 4;
-            nodes[contour[(end % len) as usize]].kind = 4;
+            // A closed outline without any mark starts at an arbitrary sample, not at a corner.
+            let mark = if unmarked { 5 } else { 4 };
+            nodes[contour[(start % len) as usize]].kind = mark;
+            nodes[contour[(end % len) as usize]].kind = mark;
         }
     }
     Ok(slots)

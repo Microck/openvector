@@ -64,8 +64,8 @@ fn smooth(input: &[[u8; 3]], w: usize, h: usize) -> Vec<[u8; 3]> {
     // original operation order so caching cannot change partition rounding.
     let laplacian: Vec<f64> = (0..h).flat_map(|y| {
         (0..w).map(move |x| {
-            4.0 - 2.0 * (TAU * y as f64 / h as f64).cos()
-                - 2.0 * (TAU * x as f64 / w as f64).cos()
+            4.0 - 2.0 * libm::cos(TAU * y as f64 / h as f64)
+                - 2.0 * libm::cos(TAU * x as f64 / w as f64)
         })
     }).collect();
     let mut beta = 0.04;

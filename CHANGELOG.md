@@ -6,6 +6,12 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+### Changed
+
+- Draw smoother curves, straighter lines and cleaner corners, so traced artwork holds up when enlarged.
+- Fit smooth shading and soft shadows with gradients in more places instead of stacks of flat bands.
+- Write smaller files with fewer points for most artwork. Tracing takes about 1.8 times the CPU time of 0.2.1.
+
 ## [0.2.1] - 2026-12-14
 
 ### Changed

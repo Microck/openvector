@@ -145,7 +145,7 @@ fn missing_visible_ink(image: &OwnedImage, palette: &[f32], color_cost: f64) -> 
         }
     }
     // Use the palette scorer's log-error units for normalized BGRA channels.
-    let log_error = |s: u64| (1. + s as f64 / 65025.).log10();
+    let log_error = |s: u64| libm::log10(1. + s as f64 / 65025.);
     (log_error(total_error) - log_error(total_error - recovered_error) > color_cost).then_some(ink)
 }
 fn presentation_color(mut bgra:[u8;4],premultiplied:bool)->[u8;4] {
@@ -261,7 +261,35 @@ impl ImageDocument{
         Ok(())
     }
     fn apply_profile(&mut self,settings:&DocumentSettings,mut parameters:Value){if let Some(shadowing)=parameters["shadowing"].as_bool(){self.shadowing=shadowing;self.cluster_colors=parameters["clusterColors"].as_bool().unwrap_or(self.cluster_colors)}parameters["shadowing"]=json!(self.shadowing);parameters["clusterColors"]=json!(self.cluster_colors);if let Some(c)=self.shadow_control{parameters["shadowControl"]=json!(c)}let use_palette=matches!(settings.palette_mode,0|1);parameters["usePalette"]=json!(use_palette);self.state.parameters=parameters;if use_palette && self.paint_selection==PaintSelection::Configured{if let Some(segmentation)=self.state.segmentation.as_mut(){segmentation.palette=settings.palette.clone()}}}
-    fn prepare_source(&mut self,settings:&DocumentSettings)->Result<(),String>{let original=&self.state.original;let color=settings.background.map(|v|v as f64);let composed=composite_source_image(original.width,original.height,&original.bgra,matches!(settings.background_mode,1|2),&color);let mode=self.state.parameters["Preprocessor::filter_type"].as_f64().unwrap_or(0.0) as u32;let amount=self.state.parameters["Preprocessor::reduce_noise_order"].as_f64().unwrap_or(0.0) as u32;self.state.source=filter_prepared_image(composed,mode,amount)?;self.state.processed=mode!=0;Ok(())}
+    // The paint fit needs the same matte as preprocessing, before the
+    // denoiser can turn separate marks into a continuous gradient.
+    fn unfiltered_source(&self, settings: &DocumentSettings) -> std::borrow::Cow<'_, OwnedImage> {
+        let original = &self.state.original;
+        if matches!(settings.background_mode, 1 | 2) {
+            let color = settings.background.map(f64::from);
+            std::borrow::Cow::Owned(composite_source_image(
+                original.width,
+                original.height,
+                &original.bgra,
+                true,
+                &color,
+            ))
+        } else {
+            std::borrow::Cow::Borrowed(original)
+        }
+    }
+
+    fn prepare_source(&mut self, settings: &DocumentSettings) -> Result<(), String> {
+        let composed = self.unfiltered_source(settings).into_owned();
+        let mode = self.state.parameters["Preprocessor::filter_type"].as_f64().unwrap_or(0.0) as u32;
+        let amount = self.state.parameters["Preprocessor::reduce_noise_order"].as_f64().unwrap_or(0.0) as u32;
+        // A filter that finds no noise can only blur drawn edges, and the paint fit then
+        // takes the blur for thin shapes of their own.
+        let clean = self.paint_selection == PaintSelection::Local && !crate::image_preparation::is_noisy(&composed);
+        self.state.source = filter_prepared_image(composed, if clean { 0 } else { mode }, amount)?;
+        self.state.processed = mode != 0;
+        Ok(())
+    }
     fn parameters(settings:&DocumentSettings,stage:&str)->Result<Value,String>{let categories=["photograph","artwork-with-blending","artwork-without-blending"];let levels=["high","medium","low"];if !settings.advanced{return resolve_parameters(&json!({"stage":stage,"mode":"basic","category":categories.get(settings.category as usize).copied().unwrap_or("unclassified"),"quality":levels.get(settings.quality as usize)}))}let mut p=json!({"stage":stage,"mode":"advanced"});match stage{"palette"=>{p["colorSensitivity"]=json!(levels[settings.sensitivity as usize]);p["antiAlias"]=json!(settings.anti_alias)},"segmentation"=>{p["complexity"]=json!(settings.complexity);p["minimumPixels"]=json!(settings.minimum_pixels);p["artifactRejection"]=json!(["none","moderate","aggressive"][settings.artifact_rejection as usize]);p["clusterColors"]=json!(settings.cluster_colors)},_=>{p["smoothness"]=json!(settings.smoothness);p["curveComplexity"]=json!(settings.curve_complexity);p["detectCorners"]=json!(settings.detect_corners);p["antiAlias"]=json!(settings.smoothing_anti_alias)}}resolve_parameters(&p)}
     fn key(&self,stage:&str,settings:&DocumentSettings)->Result<String,String>{Ok(match stage{"palette"=>document_palette_key(settings),"segmentation"=>document_segmentation_key(settings),"smoothing"=>document_smoothing_key(settings,&self.state.stage_keys.segmentation_edits),"fitting"=>document_fitting_key(settings,&self.state.stage_keys.segmentation_edits),_=>return Err("Document task stage must be classification, palette, segmentation, smoothing or fitting.".into())})}
     fn current_key(&self,stage:&str)->&str{match stage{"palette"=>&self.state.stage_keys.palette,"segmentation"=>&self.state.stage_keys.segmentation,"smoothing"=>&self.state.stage_keys.smoothing,_=>&self.state.stage_keys.fitting}}
@@ -361,7 +389,16 @@ impl ImageDocument{
             let mut sampling_palette=palette;
             sampling_palette.resize(sampling_palette.len().max(map.palette.len()),0.0);
             for (slot,&color) in sampling_palette.iter_mut().zip(&map.palette){*slot=color as f64;}
-            let pixels=self.state.working.clone();let parameters=self.state.parameters.clone();self.state.fitting=None;let session=self.session.clone();
+            let pixels=self.state.working.clone();let mut parameters=self.state.parameters.clone();self.state.fitting=None;
+            // The recorded budgets (30 and 200 steps) belong to a solver that often stalled.
+            // Automatic mode has one gentle pass: after about 100 steps tips and corners are
+            // sharp, and more steps only cost time and pull thin strokes off their place. The
+            // passes of manual mode and edited drawings pull harder, and near their low point
+            // round stroke ends turn square. Ten steps each keep them round.
+            let untouched=!settings.advanced && self.state.stage_keys.segmentation_edits.is_empty();
+            let steps=if untouched {100} else {10};
+            for phase in 0..3 {parameters[format!("ContourSmoother::phase_{phase}.cg_max_iter")]=json!(steps);}
+            let session=self.session.clone();
             let mut checkpointed = false;
             let result=smooth_with_corner_policy(&SmoothContourInput{width:pixels.width as i64,height:pixels.height as i64,bgra:&pixels.bgra,geometry:&geometry,indices:&indices,palette:&sampling_palette,parameters:&parameters},&mut||session.next_random(),stop_after_corners,replace_later_phases,Some(&mut |event, live| {
                 // Keep the last checkpoint on engine errors as well as cancellation.
@@ -409,11 +446,17 @@ impl ImageDocument{
                 let labels = self.state.segmentation.as_ref().and_then(|s| s.indices.as_deref())
                     .ok_or("Source curve fitting needs completed segmentation.")?;
                 let paints = if coarse && (settings.palette_mode == 2 || self.segmentation_palette_premultiplied) {
-                    crate::region_gradient::fit(&self.state.original, labels, &geometry)
+                    let mut paints = crate::region_gradient::fit(&self.state.original, labels, &geometry);
+                    // That fit needs an enclosed interior. A thin outline has none, and with one
+                    // flat color the curves would change its width wherever its shade changes.
+                    let areas = crate::curve_coverage::material_areas(&geometry, self.state.source.width, self.state.source.height);
+                    crate::region_gradient::fit_materials(&self.state.source, &areas, &colors, &mut paints, true);
+                    paints
                 } else { Default::default() };
                 crate::curve_coverage::refine(&mut geometry, &self.state.source, &colors, &paints, reference,
                     coarse.then_some(labels), &self.cancel).ok_or_else(|| CANCEL_TASK.to_string())?;
             }
+            let mut surface = None;
             let paints=if automatic_unedited && (settings.palette_mode==2 || self.segmentation_palette_premultiplied) {
                 let labels=self.state.segmentation.as_ref().and_then(|s|s.indices.as_deref()).ok_or("Paint fitting needs completed segmentation.")?;
                 let areas=crate::curve_coverage::material_areas(&geometry,self.state.source.width,self.state.source.height);
@@ -422,14 +465,24 @@ impl ImageDocument{
                 }
                 let mut paints=crate::region_gradient::fit(&self.state.original,labels,&geometry);
                 let colors=geometry.regions.iter().map(|r|presentation_color(r.bgra,self.automatic_premultiplied_colors)).collect::<Vec<_>>();
-                crate::region_gradient::fit_materials(&self.state.source,&areas,&colors,&mut paints);
+                let partition = crate::region_gradient::fit_materials(&self.state.source, &areas, &colors, &mut paints, false);
+                if self.paint_selection == PaintSelection::Local {
+                    // Judge both reconstructions on the same input. A denoiser can erase
+                    // a narrow mark or turn a set of hatch marks into a smooth ramp.
+                    let source = self.unfiltered_source(&settings);
+                    let error = crate::region_gradient::drawing_error(&source, partition);
+                    surface = crate::paint_layers::fit_surface(&source, error, &self.cancel);
+                }
                 paints
             }else{Default::default()};
             crate::curve_coverage::quantize_coordinates(&mut geometry,&self.cancel).ok_or_else(||CANCEL_TASK.to_string())?;
-            Ok((geometry,paints))
-        });match result{Ok((mut geometry,paints))=>{if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&geometry.nodes){n.kind=f.kind}}
+            Ok((geometry, paints, surface))
+        });match result{Ok((mut geometry, paints, surface))=>{if let Some(contours)=self.state.contours.as_mut(){for (n,f) in contours.nodes.iter_mut().zip(&geometry.nodes){n.kind=f.kind}}
             geometry.layers = self.state.segmentation.as_ref().and_then(|s| s.indices.as_deref())
-                .map(|labels| crate::paint_layers::plan(&self.state.source, labels, &geometry));
+                .map(|labels| crate::paint_layers::LayerPlan {
+                    stack: crate::paint_layers::plan(&self.state.source, labels, &geometry),
+                    surface,
+                });
             let output_chains=Some(assemble_output_shapes(&geometry));self.background.accept_vectors(geometry.regions.len());
             let mut cubic_availability = fitter.cubic_availability();
             cubic_availability.resize(geometry.cubic_storage_slots, 1);
@@ -851,6 +904,100 @@ mod shading_tests {
         let manual = doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap();
         assert!(manual.did_work);
         assert!(!doc.run_task("segmentation", &Value::Object(settings.to_json()), None).unwrap().did_work);
+    }
+
+    #[test]
+    fn automatic_paint_respects_an_explicit_batch_background() {
+        use crate::bitmap_raster::{BitmapScene, render_bitmap_painted};
+        let w = 48;
+        for rounded in [false, true] {
+            let pixels: Vec<_> = (0..w * w)
+                .flat_map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let ink = if rounded {
+                        libm::hypot(x as f64 - 23.5, y as f64 - 23.5) <= 20.
+                    } else {
+                        (8..40).contains(&x) && (7..41).contains(&y)
+                    };
+                    // The shade of the disc bends, so that no ramp of two colors follows it.
+                    let shade = if rounded { (x * x / 24) as u8 } else { 2 * x as u8 };
+                    if ink { [42 + shade, 87, 252 - shade * 3 / 2, 255] } else { [0; 4] }
+                })
+                .collect();
+            let mut doc = CoreSession::default().create_document();
+            doc.set_source(w, w, &pixels, true, 0.).unwrap();
+            let selection = AutomaticSelection {
+                settings: DocumentSettings {
+                    category: 1,
+                    quality: 0,
+                    palette_mode: 2,
+                    background_mode: 1,
+                    background: [0., 1., 0., 1.],
+                    ..Default::default()
+                },
+                palette_count: None,
+                recommended_background_mode: 0,
+            };
+            doc.run_paint_stages(&selection, true, None, None).unwrap();
+            let fitted = doc.state.fitting.as_ref().unwrap();
+            // The partition already fits the rectangle more accurately.
+            // A shaded disc benefits from one continuous silhouette.
+            let surface = &fitted.geometry.layers.as_ref().unwrap().surface;
+            assert_eq!(surface.is_some(), rounded);
+            let scene = BitmapScene {
+                geometry: &fitted.geometry,
+                width: 48,
+                height: 48,
+                scale: 1.,
+                has_alpha: true,
+                hidden_regions: &[],
+            };
+            let preview = render_bitmap_painted(&scene, Some(&fitted.paints)).unwrap();
+            assert_eq!(&preview.bgra[0..4], &[0, 255, 0, 255]);
+            assert!(preview.bgra.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        }
+    }
+
+    #[test]
+    fn a_thin_shaded_outline_keeps_its_width_and_color() {
+        // A two-pixel frame darkens down the page. It encloses no sample of its own.
+        let w = 64;
+        let shade = |y: usize| 150 - 2 * y as u8;
+        let on_frame = |x: usize, y: usize| {
+            let ring = |a: usize| (a..w - a).contains(&x) && (a..w - a).contains(&y);
+            ring(8) && !ring(10)
+        };
+        let pixels: Vec<u8> = (0..w * w)
+            .flat_map(|i| {
+                let (x, y) = (i % w, i / w);
+                let v = if on_frame(x, y) { shade(y) } else { 255 };
+                [v, v, v, 255]
+            })
+            .collect();
+        let mut doc = CoreSession::default().create_document();
+        doc.set_source(w, w, &pixels, true, 0.).unwrap();
+        let selection = AutomaticSelection {
+            settings: DocumentSettings { category: 1, quality: 0, palette_mode: 2, ..Default::default() },
+            palette_count: None,
+            recommended_background_mode: 0,
+        };
+        doc.run_paint_stages(&selection, true, None, None).unwrap();
+        let fitted = doc.state.fitting.as_ref().unwrap();
+        let areas = crate::curve_coverage::material_areas(&fitted.geometry, w, w);
+        for (x, y) in [(8, 20), (9, 20), (8, 44), (9, 44), (30, 8), (30, 9), (30, 54), (30, 55)] {
+            let p = y * w + x;
+            let (id, cover) = areas
+                .iter()
+                .enumerate()
+                .flat_map(|(id, area)| area.iter().filter(|a| a.0 == p).map(move |a| (id, a.1)))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap();
+            let center = [x as f64 + 0.5, y as f64 + 0.5];
+            let level = fitted.paints.get(&id)
+                .map_or(f64::from(fitted.geometry.regions[id].bgra[0]), |paint| paint.rgb_at(center)[0]);
+            assert!(cover > 0.97, "{x} {y} covered {cover}");
+            assert!((level - f64::from(shade(y))).abs() <= 2., "{x} {y} painted {level}, not {}", shade(y));
+        }
     }
 
     #[test]

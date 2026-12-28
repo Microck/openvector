@@ -12,15 +12,29 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 fixture = root / ".github/assets/openvector-logo.png"
 # Fresh native CLI export of the same logo with default settings.
-expected = "a348f0725312ba3b37939d6fc440a03455c385df3ed4ce7dd01f015670cc1d8d"
+expected = "cf729e7d9ba546c172d269db2f3ff62ffc54121eb0d6d6d42db9fefc3d4c2282"
 
 
 def screenshot(page):
     return Image.open(io.BytesIO(page.screenshot()))
 
 
-def trace(browser, url, cancel):
+# The tab sets a reply flag, then notifies. A slow notify can reach the worker
+# during its next call and must not end that wait.
+SLOW_NOTIFY = """(() => {
+    const notify = Atomics.notify;
+    Atomics.notify = (...args) => {
+        const start = performance.now();
+        while (performance.now() - start < 5);
+        return notify(...args);
+    };
+})()"""
+
+
+def trace(browser, url, cancel, slow_notify=False):
     page = browser.new_page(viewport={"width": 1180, "height": 760}, device_scale_factor=1)
+    if slow_notify:
+        page.add_init_script(SLOW_NOTIFY)
     try:
         page.goto(url)
         assert page.evaluate("crossOriginIsolated"), "Missing HTTPS or cross-origin isolation headers"
@@ -100,4 +114,5 @@ if __name__ == "__main__":
         browser = getattr(playwright, args.browser).launch(**options)
         trace(browser, args.url, cancel=True)
         trace(browser, args.url, cancel=False)
+        trace(browser, args.url, cancel=False, slow_notify=True)
         browser.close()

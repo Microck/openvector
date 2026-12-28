@@ -3,7 +3,7 @@
 use crate::{contour_fitting::FittedGeometry, image_resize::OwnedImage};
 use std::{
     collections::HashSet,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 type Point = [f64; 2];
 type Color = [f32; 4];
@@ -40,9 +40,9 @@ fn next_grid(p: f64, d: f64) -> f64 {
         f64::INFINITY
     }
 }
-// Split each flattened edge at pixel boundaries. Its signed dy integrates
-// coverage; its normal measures the change in coverage when a handle moves.
-fn trace_line(rows: &mut [Vec<Piece>], edge: usize, a: Point, b: Point, t0: f64, t1: f64) {
+// Only the pixel boundary walk decides how much of a line belongs
+// to each cell. The region and surface fits use the same cuts.
+pub(super) fn visit_cells(a: Point, b: Point, mut visit: impl FnMut(f64, i32, f64, f64)) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     if dy == 0. && dx == 0. {
         return;
@@ -54,16 +54,8 @@ fn trace_line(rows: &mut [Vec<Piece>], edge: usize, a: Point, b: Point, t0: f64,
         let mid = (lo + hi) * 0.5;
         let x = a[0] + dx * mid;
         let y = (a[1] + dy * mid).floor() as i32;
-        if y >= 0 && (y as usize) < rows.len() && hi > lo {
-            let t = t0 + (t1 - t0) * mid;
-
-            rows[y as usize].push(Piece {
-                x: x.floor() as i32,
-                edge: edge as u32,
-                mid: (x - x.floor()) as f32,
-                normal: [(dy * (hi - lo)) as f32, (-dx * (hi - lo)) as f32],
-                parameter: t as f32,
-            });
+        if hi > lo {
+            visit(x, y, mid, hi - lo);
         }
         if hi == tx {
             tx += 1. / dx.abs()
@@ -73,6 +65,24 @@ fn trace_line(rows: &mut [Vec<Piece>], edge: usize, a: Point, b: Point, t0: f64,
         }
         lo = hi;
     }
+}
+// Split each flattened edge at pixel boundaries. Its signed dy integrates
+// coverage; its normal measures the change in coverage when a handle moves.
+fn trace_line(rows: &mut [Vec<Piece>], edge: usize, a: Point, b: Point, t0: f64, t1: f64) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    visit_cells(a, b, |x, y, mid, extent| {
+        if y >= 0 && (y as usize) < rows.len() {
+            let t = t0 + (t1 - t0) * mid;
+
+            rows[y as usize].push(Piece {
+                x: x.floor() as i32,
+                edge: edge as u32,
+                mid: (x - x.floor()) as f32,
+                normal: [(dy * extent) as f32, (-dx * extent) as f32],
+                parameter: t as f32,
+            });
+        }
+    });
 }
 fn sample(p: &[f64; 8], t: f64) -> Point {
     let u = 1. - t;
@@ -137,20 +147,45 @@ impl PaintField<'_> {
     }
 }
 
+/// Do `count` independent pieces of work on the available threads. Results keep their order.
+pub(crate) fn in_order<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        (0..count).into_par_iter().map(work).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    (0..count).map(work).collect()
+}
+
+/// How many parts to cut a large job into. No sum may depend on it.
+fn shares() -> usize {
+    #[cfg(not(target_arch = "wasm32"))]
+    return 4 * rayon::current_num_threads();
+    #[cfg(target_arch = "wasm32")]
+    1
+}
+
+/// The pieces of all edges by pixel row. Each part holds the edges that follow those of the
+/// part before.
+struct Rows(Vec<Vec<Vec<Piece>>>);
+
+impl Rows {
+    fn row(&self, y: usize) -> Vec<Piece> {
+        self.0.iter().flat_map(|part| &part[y]).copied().collect()
+    }
+}
+
 fn pieces(
     g: &FittedGeometry,
     field: &PaintField<'_>,
     height: usize,
     cancel: &AtomicBool,
-) -> Option<(Vec<Vec<Piece>>, Vec<Edge>)> {
-    let mut rows = vec![Vec::new(); height];
+) -> Option<(Rows, Vec<Edge>)> {
     let mut edges = vec![];
     let mut slots = cubic_slots(g);
     let mut lines = HashSet::new();
     for (i, r) in g.regions.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
         for e in &r.edges {
             let j = e[2];
             let other = if j < 0 { [0.; 4] } else { field.colors[j as usize] };
@@ -158,20 +193,12 @@ fn pieces(
             if jump == [0.; 4] && !field.has(i as i32) && !field.has(j as i32) {
                 continue;
             }
-            let id = edges.len();
             if e[1] == 0 {
                 let (a, b) = (e[3] as usize, e[4] as usize);
                 if !lines.insert((a.min(b), a.max(b))) {
                     continue;
                 }
-                let (a, b) = (&g.nodes[a], &g.nodes[b]);
-                edges.push(Edge {
-                    jump,
-                    faces: [i as i32, j as i32],
-                    curve: LINE,
-                    ends: [e[3] as usize, e[4] as usize],
-                });
-                trace_line(&mut rows, id, [a.x, a.y], [b.x, b.y], 0., 1.)
+                edges.push(Edge { jump, faces: [i as i32, j as i32], curve: LINE, ends: [a, b] });
             } else {
                 let Some(c) = slots[e[0] as usize].take() else {
                     continue;
@@ -189,22 +216,37 @@ fn pieces(
                         [e[3] as usize, e[4] as usize]
                     },
                 });
-                let p = &g.cubics[c].points;
-                let length = (0..3)
-                    .map(|k| vector_length(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]))
-                    .sum::<f64>();
-                let count = ((2. * length).ceil() as usize).max(2);
-                let mut a = [p[0], p[1]];
-                for k in 0..count {
-                    let t = (k + 1) as f64 / count as f64;
-                    let b = sample(p, t);
-                    trace_line(&mut rows, id, a, b, k as f64 / count as f64, t);
-                    a = b
-                }
             }
         }
     }
-    Some((rows, edges))
+    let size = edges.len().div_ceil(shares()).max(1);
+    let parts = in_order(edges.len().div_ceil(size), |part| {
+        let mut rows = vec![Vec::new(); height];
+        for (id, edge) in edges.iter().enumerate().skip(part * size).take(size) {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if edge.curve == LINE {
+                let [a, b] = edge.ends.map(|id| [g.nodes[id].x, g.nodes[id].y]);
+                trace_line(&mut rows, id, a, b, 0., 1.);
+                continue;
+            }
+            let p = &g.cubics[edge.curve].points;
+            let length = (0..3)
+                .map(|k| vector_length(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]))
+                .sum::<f64>();
+            let count = ((2. * length).ceil() as usize).max(2);
+            let mut a = [p[0], p[1]];
+            for k in 0..count {
+                let t = (k + 1) as f64 / count as f64;
+                let b = sample(p, t);
+                trace_line(&mut rows, id, a, b, k as f64 / count as f64, t);
+                a = b
+            }
+        }
+        rows
+    });
+    (!cancel.load(Ordering::Relaxed)).then_some((Rows(parts), edges))
 }
 // The partition uses the reference fit cost. After its knots are fixed,
 // one interior sample determines a quadratic, and two determine a cubic.
@@ -343,71 +385,210 @@ pub(super) fn refine(
     let field = PaintField { colors: &colors, paints };
     let mut baseline = g.clone();
     if let Some(labels) = source_labels {
-        let (subdivided, proposals) = source_model::proposals(g, source, labels, &field, cancel)?;
+        let (subdivided, proposals) = source_model::proposals(g, source, labels, &field, reference, cancel)?;
         if !proposals.is_empty() {
             source_split::publish_splits(&mut baseline, &subdivided)?;
             source_split::publish_splits(g, &proposals)?;
             crate::curve_topology::restrict_coordinates(&baseline, g, cancel)?;
         }
     }
-    fit_coordinates(g, source, &field, cancel)?;
+    // The first fit shows which corners the source holds. It also bends curves toward the
+    // renderer's edge errors, so the fit that keeps the other knots smooth starts over.
+    let start = g.clone();
+    let opening = fit_coordinates(g, source, &field, None, cancel)?;
+    let smooth = smooth_joins(g, source)?;
+    if !smooth.is_empty() {
+        *g = start;
+        fit_coordinates(g, source, &field, Some((&smooth, opening)), cancel)?;
+    }
     crate::curve_topology::damp_coordinates(&baseline, g, MIN_COORDINATE_MOVE, cancel)?;
     crate::curve_topology::repair_crossings(g, reference, cancel)?;
     (!cancel.load(Ordering::Relaxed)).then_some(())
 }
 
-#[derive(Clone, Copy)]
 struct CoordinateTerm {
-    site: usize,
-    contrast: usize,
+    site: u32,
     direction: [f32; 2],
 }
+/// The terms of one edge at one pixel. They share a change in color.
+struct EdgeTerms {
+    from: u32,
+    to: u32,
+    contrast: [f32; 6],
+    /// Squared length of the contrast.
+    norm: f64,
+    /// Variance of the contrast's part in the loss when source bytes are rounded.
+    variance: f64,
+}
 struct CoveragePixel {
-    from: usize,
-    to: usize,
+    from: u32,
+    to: u32,
     residual: [f32; 6],
 }
-struct Linearization {
+/// The coverage model of some neighboring pixel rows.
+#[derive(Default)]
+struct Band {
     pixels: Vec<CoveragePixel>,
+    edges: Vec<EdgeTerms>,
     terms: Vec<CoordinateTerm>,
-    contrasts: Vec<[f32; 6]>,
+}
+impl Band {
+    #[inline(always)]
+    fn edges(&self, px: &CoveragePixel) -> &[EdgeTerms] {
+        &self.edges[px.from as usize..px.to as usize]
+    }
+    #[inline(always)]
+    fn terms(&self, edge: &EdgeTerms) -> &[CoordinateTerm] {
+        &self.terms[edge.from as usize..edge.to as usize]
+    }
+}
+struct Linearization {
+    bands: Vec<Band>,
+    /// The band that has all terms of a site, or `SEVERAL`.
+    owner: Vec<AtomicU32>,
     loss: f64,
+}
+const NO_BAND: u32 = u32::MAX;
+const SEVERAL: u32 = u32::MAX - 1;
+
+/// Sums for each coordinate of each site. Bands add to them side by side, but only one band
+/// to each, so the atomic cells need no locked steps.
+struct Sums<'a> {
+    cells: Vec<[AtomicU64; 2]>,
+    fixed: &'a [[bool; 2]],
+}
+impl<'a> Sums<'a> {
+    fn new(start: impl Iterator<Item = [f64; 2]>, fixed: &'a [[bool; 2]]) -> Self {
+        Self { cells: start.map(|[x, y]| [AtomicU64::new(x.to_bits()), AtomicU64::new(y.to_bits())]).collect(), fixed }
+    }
+    #[inline(always)]
+    fn add(&self, site: usize, gain: [f64; 2]) {
+        for k in 0..2 {
+            if !self.fixed[site][k] {
+                let cell = &self.cells[site][k];
+                cell.store((f64::from_bits(cell.load(Ordering::Relaxed)) + gain[k]).to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+    fn into_values(self) -> Vec<[f64; 2]> {
+        let value = |cell: AtomicU64| f64::from_bits(cell.into_inner());
+        self.cells.into_iter().map(|[x, y]| [value(x), value(y)]).collect()
+    }
+}
+
+impl Linearization {
+    /// Let `visit` give each pixel's parts to its sites, on top of `sums`, and add up what it
+    /// returns.
+    ///
+    /// The bands run side by side, yet every sum adds its parts in pixel order, so the result
+    /// has the same bits for any number of bands.
+    fn spread(
+        &self,
+        sums: Sums<'_>,
+        visit: impl Fn(&Band, &CoveragePixel, &mut Give<'_>) -> f64 + Sync + Send,
+    ) -> (Vec<[f64; 2]>, f64) {
+        let parts = in_order(self.bands.len(), |index| {
+            let band = &self.bands[index];
+            // Sites of several bands have to wait for the bands above.
+            let mut give = Give { sums: &sums, owner: &self.owner, band: index as u32, later: Vec::new() };
+            let found: Vec<f64> = band.pixels.iter().map(|px| visit(band, px, &mut give)).collect();
+            (give.later, found)
+        });
+        let mut total = 0.;
+        for (later, found) in parts {
+            for (site, gain) in later {
+                sums.add(site as usize, gain);
+            }
+            for value in found {
+                total += value;
+            }
+        }
+        (sums.into_values(), total)
+    }
+}
+
+/// Where one band puts its parts.
+struct Give<'a> {
+    sums: &'a Sums<'a>,
+    owner: &'a [AtomicU32],
+    band: u32,
+    later: Vec<(u32, [f64; 2])>,
+}
+impl Give<'_> {
+    #[inline(always)]
+    fn add(&mut self, term: &CoordinateTerm, gain: impl Fn(f64) -> f64) {
+        // `map` on arrays is not always inlined, and this runs for every term.
+        let gain = [gain(f64::from(term.direction[0])), gain(f64::from(term.direction[1]))];
+        if self.owner[term.site as usize].load(Ordering::Relaxed) == self.band {
+            self.sums.add(term.site as usize, gain);
+        } else {
+            self.later.push((term.site, gain));
+        }
+    }
+}
+
+/// Which coordinates of which sites the fit may move.
+struct Sites<'a> {
+    /// The site of each node.
+    nodes: &'a [usize],
+    /// The first site of a handle. Each curve has two.
+    handles: usize,
+    fixed: &'a [[bool; 2]],
 }
 
 fn linearize(
     geometry: &FittedGeometry,
     source: &OwnedImage,
     field: &PaintField<'_>,
-    sites: &[usize],
-    handles: usize,
+    sites: &Sites<'_>,
     cancel: &AtomicBool,
 ) -> Option<Linearization> {
     let (rows, edges) = pieces(geometry, field, source.height, cancel)?;
-    let mut contrasts: Vec<_> = edges
-        .iter()
-        .map(|e| std::array::from_fn(|k| e.jump[k % 3] - if k < 3 { 0. } else { e.jump[3] }))
-        .collect();
-    let spatial_sides: Vec<_> = edges.iter().map(|edge| edge.faces.map(|face| field.has(face))).collect();
-    let mut pixels = Vec::new();
-    let mut terms = Vec::new();
+    let size = source.height.div_ceil(shares()).max(1);
+    let owner: Vec<_> = sites.fixed.iter().map(|_| AtomicU32::new(NO_BAND)).collect();
+    let parts = in_order(source.height.div_ceil(size), |band| {
+        linearize_band(&rows, &edges, band, size, &owner, source, field, sites, cancel)
+    });
+    let mut bands = Vec::with_capacity(parts.len());
     let mut loss = 0.;
+    for part in parts {
+        let (band, errors) = part?;
+        for error in errors {
+            loss += error;
+        }
+        bands.push(band);
+    }
+    Some(Linearization { bands, owner, loss })
+}
+
+/// The model of one band of `size` rows, and the squared error of each of its pixels.
+#[allow(clippy::too_many_arguments)]
+fn linearize_band(
+    rows: &Rows,
+    edges: &[Edge],
+    index: usize,
+    size: usize,
+    owner: &[AtomicU32],
+    source: &OwnedImage,
+    field: &PaintField<'_>,
+    sites: &Sites<'_>,
+    cancel: &AtomicBool,
+) -> Option<(Band, Vec<f64>)> {
+    let band = index * size..((index + 1) * size).min(source.height);
+    let mut model = Band::default();
+    let mut errors = Vec::with_capacity(band.len() * source.width);
     let mut last_spatial_event = if field.paints.is_empty() { Vec::new() } else { vec![0i32; field.colors.len()] };
-    #[cfg(not(target_arch = "wasm32"))]
-    let diagnose = std::env::var_os("OV_DEV_COARSE_MODEL_STATS").is_some();
-    #[cfg(target_arch = "wasm32")]
-    let diagnose = false;
-    let (mut max_active, mut past_last) = (0, 0);
-    for (y, mut row) in rows.into_iter().enumerate() {
+    for y in band {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
+        let mut row = rows.row(y);
         row.sort_unstable_by_key(|p| (p.x, p.edge));
         if !last_spatial_event.is_empty() {
             for p in &row {
                 if p.normal[0] == 0. { continue; }
-                let index = p.edge as usize;
-                for (face, use_field) in edges[index].faces.into_iter().zip(spatial_sides[index]) {
-                    if use_field {
+                for face in edges[p.edge as usize].faces {
+                    if field.has(face) {
                         last_spatial_event[face as usize] = p.x;
                     }
                 }
@@ -417,14 +598,9 @@ fn linearize(
         let mut scan = [0f32; 4];
         let mut spatial_area = std::collections::BTreeMap::<i32, f64>::new();
         for x in 0..source.width {
-            let start = terms.len();
+            let start = model.edges.len();
             let pixel = [x as f64 + 0.5, y as f64 + 0.5];
             let mut predicted = scan;
-            if diagnose {
-                max_active = max_active.max(spatial_area.len());
-                let retained = spatial_area.keys().filter(|&&face| last_spatial_event[face as usize] < x as i32).count();
-                past_last = past_last.max(retained);
-            }
             for (&face, &area) in &spatial_area {
                 let delta = field.delta(face, pixel);
                 for k in 0..3 {
@@ -434,9 +610,8 @@ fn linearize(
             while let Some(span) = spans.next_if(|s| s[0].x <= x as i32) {
                 let inside = span[0].x == x as i32;
                 for group in span.chunk_by(|a, b| a.edge == b.edge) {
-                    let edge = group[0].edge as usize;
-                    let e = &edges[edge];
-                    let spatial = spatial_sides[edge];
+                    let e = &edges[group[0].edge as usize];
+                    let spatial = e.faces.map(|face| field.has(face));
                     let jump = if spatial[0] || spatial[1] {
                         let a = field.delta(e.faces[0], pixel);
                         let b = field.delta(e.faces[1], pixel);
@@ -444,11 +619,6 @@ fn linearize(
                     } else {
                         e.jump
                     };
-                    let contrast = if inside && (spatial[0] || spatial[1]) {
-                        let id = contrasts.len();
-                        contrasts.push(std::array::from_fn(|k| jump[k % 3] - if k < 3 { 0. } else { jump[3] }));
-                        id
-                    } else { edge };
                     let mut dirs = [[0f32; 2]; 4];
                     for p in group {
                         let area = -p.normal[0];
@@ -488,19 +658,32 @@ fn linearize(
                             }
                         }
                     }
-                    for (k, dir) in dirs.into_iter().enumerate() {
-                        if dir == [0., 0.] {
+                    let from = model.terms.len();
+                    for (k, direction) in dirs.into_iter().enumerate() {
+                        if direction == [0., 0.] {
                             continue;
                         }
-                        let site = match k {
-                            0 => sites[e.ends[0]],
-                            3 => sites[e.ends[1]],
-                            _ => handles + e.curve * 2 + k - 1,
+                        let id = match k {
+                            0 => sites.nodes[e.ends[0]],
+                            3 => sites.nodes[e.ends[1]],
+                            _ => sites.handles + e.curve * 2 + k - 1,
                         };
-                        terms.push(CoordinateTerm {
-                            site,
+                        let first = owner[id].compare_exchange(NO_BAND, index as u32, Ordering::Relaxed, Ordering::Relaxed);
+                        if first.is_err_and(|other| other != index as u32) {
+                            owner[id].store(SEVERAL, Ordering::Relaxed);
+                        }
+                        model.terms.push(CoordinateTerm { site: id as u32, direction });
+                    }
+                    if from < model.terms.len() {
+                        let contrast: [f32; 6] = std::array::from_fn(|k| jump[k % 3] - if k < 3 { 0. } else { jump[3] });
+                        let c = contrast.map(f64::from);
+                        let w = c[3] + c[4] + c[5];
+                        model.edges.push(EdgeTerms {
+                            from: from as u32,
+                            to: model.terms.len() as u32,
                             contrast,
-                            direction: dir,
+                            norm: c.iter().map(|v| v.powi(2)).sum(),
+                            variance: (w * w + (0..3).map(|k| (c[k] + c[k + 3]).powi(2)).sum::<f64>()) / 3.,
                         });
                     }
                 }
@@ -509,25 +692,13 @@ fn linearize(
             let goal = mattes(std::array::from_fn(|k| source.bgra[off + k] as f32));
             let base = mattes(predicted);
             let residual = std::array::from_fn(|k| goal[k] - base[k].clamp(0., 255.));
-            loss += residual.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>();
-            if start != terms.len() {
-                pixels.push(CoveragePixel {
-                    from: start,
-                    to: terms.len(),
-                    residual,
-                });
+            errors.push(residual.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>());
+            if start != model.edges.len() {
+                model.pixels.push(CoveragePixel { from: start as u32, to: model.edges.len() as u32, residual });
             }
         }
     }
-    if diagnose {
-        eprintln!("coarse-paint-scan active={max_active} past_last_crossing={past_last}");
-    }
-    Some(Linearization {
-        pixels,
-        terms,
-        contrasts,
-        loss,
-    })
+    Some((model, errors))
 }
 
 // Interior contour samples have no coverage derivative. Keep only fitted knots
@@ -557,12 +728,165 @@ pub(crate) const MAX_COORDINATE_MOVE: f64 = 0.5;
 /// Outer linearize-and-solve passes of the coverage fit.
 pub(crate) const FIT_PASSES: usize = 8;
 
+/// Two curves of one outline that meet at a knot and share a direction there.
+struct Join {
+    /// The knot, then the handle on either side of it. No other join uses these sites.
+    sites: [usize; 3],
+    /// The way from the first handle to the second, as a unit vector.
+    along: Point,
+    /// Change of the corner's height per unit move of each site.
+    slope: [Point; 3],
+}
+
+impl Join {
+    /// The part of a move that changes the height, in the metric of `diagonal`.
+    fn lift(&self, moves: &[[f64; 2]], diagonal: &[[f64; 2]]) -> f64 {
+        let (mut change, mut give) = (0., 0.);
+        for (&site, d) in self.sites.iter().zip(&self.slope) {
+            for k in 0..2 {
+                change += d[k] * moves[site][k];
+                give += d[k] * d[k] / diagonal[site][k];
+            }
+        }
+        change / give
+    }
+
+    /// Change the height by `amount * give`, moving most what the pixels hold least.
+    fn shift(&self, moves: &mut [[f64; 2]], diagonal: &[[f64; 2]], amount: f64) {
+        for (&site, d) in self.sites.iter().zip(&self.slope) {
+            for k in 0..2 {
+                moves[site][k] += amount * d[k] / diagonal[site][k];
+            }
+        }
+    }
+}
+
+/// How far the knot lies from the line through its two handles, and the change of that
+/// distance when the knot and the handles move.
+fn corner_height([knot, a, b]: [Point; 3]) -> Option<(f64, [Point; 3])> {
+    let (along, reach) = ([b[0] - a[0], b[1] - a[1]], [knot[0] - a[0], knot[1] - a[1]]);
+    let length = vector_length(along[0], along[1]);
+    if length == 0. {
+        return None;
+    }
+    let normal = [-along[1] / length, along[0] / length];
+    let share = (reach[0] * along[0] + reach[1] * along[1]) / (length * length);
+    let height = normal[0] * reach[0] + normal[1] * reach[1];
+    Some((height, [1., share - 1., -share].map(|w| normal.map(|n| w * n))))
+}
+
+/// How far from a knot, in pixels, a corner is told from a bend.
+const CORNER_REACH: f64 = 4.;
+/// Largest corner, in radians, that the errors of a renderer's edge pixels leave on a smooth
+/// outline. Circles of 9 to 40 pixels radius, drawn by Chromium, stay below it at 99.6% of
+/// their knots. Real corners of 25 degrees and more lie above it.
+const SHALLOW_CORNER: f64 = 0.3;
+
+const CORNER_STEPS: usize = 16;
+
+/// Points at even distances along a curve, over the reach of a corner or up to its end.
+fn walk(p: &[f64; 8]) -> Vec<Point> {
+    let mut points = Vec::with_capacity(CORNER_STEPS);
+    let (mut last, mut length) = ([p[0], p[1]], 0.);
+    for i in 1..=128 {
+        let at = sample(p, f64::from(i) / 128.);
+        let part = vector_length(at[0] - last[0], at[1] - last[1]);
+        while points.len() < CORNER_STEPS && part > 0. {
+            let left = (points.len() + 1) as f64 * CORNER_REACH / CORNER_STEPS as f64 - length;
+            if left > part {
+                break;
+            }
+            points.push([0, 1].map(|k| last[k] + (at[k] - last[k]) * left / part));
+        }
+        length += part;
+        last = at;
+    }
+    points
+}
+
+/// Angle of the corner between two curves that start at the same point. The handles cannot tell:
+/// a very short one points anywhere. Halfway between the points at distance `s` along either
+/// curve, a corner moves away from the knot in proportion to `s` and a bend in proportion to
+/// its square, so fit both over the pixels around the knot.
+fn corner_angle(reached: &[Vec<Point>; 2]) -> f64 {
+    // Least squares for `offset + corner * s + bend * s * s`, with `s` centered on its mean.
+    let count = reached[0].len().min(reached[1].len());
+    if count < 3 {
+        return 0.;
+    }
+    let mean = (count + 1) as f64 / 2.;
+    let spread = ((count * count - 1) as f64) / 12.;
+    let (mut line, mut bend) = ([0.; 2], [0.; 2]);
+    let (mut line_norm, mut bend_norm) = (0., 0.);
+    for (i, (a, b)) in reached[0].iter().zip(&reached[1]).enumerate() {
+        let s = (i + 1) as f64 - mean;
+        let square = s * s - spread;
+        line_norm += s * s;
+        bend_norm += square * square;
+        for k in 0..2 {
+            let middle = (a[k] + b[k]) / 2.;
+            line[k] += s * middle;
+            bend[k] += square * middle;
+        }
+    }
+    // The slope at the knot itself, per pixel along the curves, is the sine of half the angle.
+    let slope = [0, 1].map(|k| (line[k] / line_norm - 2. * mean * bend[k] / bend_norm) * CORNER_STEPS as f64 / CORNER_REACH);
+    2. * libm::asin(vector_length(slope[0], slope[1]).min(1.))
+}
+
+/// A knot, the two curve ends that meet there, each a curve and 0 for its start or 1, and the
+/// direction from the first curve to the second.
+type SmoothKnot = (usize, [[usize; 2]; 2], Point);
+
+/// Curves are fitted one at a time, so an outline can turn where one ends and the next begins.
+/// List the knots that have no more than a shallow corner. A corner marked before the fit counts
+/// too: the mark is a guess from five points of the outline, and the pixels now show the angle.
+/// Contacts of several regions and ends on the image border stay free.
+fn smooth_joins(g: &FittedGeometry, src: &OwnedImage) -> Option<Vec<SmoothKnot>> {
+    let ends = cubic_endpoints(g)?;
+    let mut met = vec![Vec::new(); g.nodes.len()];
+    for (curve, &[a, b]) in ends.iter().enumerate() {
+        met[a].push([curve, 0]);
+        met[b].push([curve, 1]);
+    }
+    for edge in g.regions.iter().flat_map(|r| &r.edges).filter(|e| e[1] == 0) {
+        // A straight edge has no handle to turn.
+        met[edge[3] as usize].clear();
+        met[edge[4] as usize].clear();
+    }
+    Some(g.nodes.iter().zip(met).enumerate().filter_map(|(id, (node, met))| {
+        let [first, second] = met[..] else { return None; };
+        if !matches!(node.kind, 4 | 5) || node.x == 0. || node.y == 0. || node.x == src.width as f64 || node.y == src.height as f64 {
+            return None;
+        }
+        let reached = [first, second].map(|[curve, end]| {
+            let p = g.cubics[curve].points;
+            walk(&if end == 0 { p } else { [p[6], p[7], p[4], p[5], p[2], p[3], p[0], p[1]] })
+        });
+        let steps = reached[0].len().min(reached[1].len());
+        let [from, to] = [reached[0].get(steps.wrapping_sub(1))?, reached[1].get(steps.wrapping_sub(1))?];
+        let way = [to[0] - from[0], to[1] - from[1]];
+        let length = vector_length(way[0], way[1]);
+        (length > 0. && corner_angle(&reached) <= SHALLOW_CORNER)
+            .then(|| (id, [first, second], way.map(|v| v / length)))
+    }).collect())
+}
+
+/// How firmly the pixels hold each coordinate where the fit starts.
+struct Opening {
+    prior: f64,
+    diagonal: Vec<[f64; 2]>,
+}
+
+/// Move the curves to the source's pixel coverage. A second fit from the same start also gets
+/// the knots to keep smooth, and what the first one returned.
 fn fit_coordinates(
     g: &mut FittedGeometry,
     src: &OwnedImage,
     field: &PaintField<'_>,
+    smooth: Option<(&[SmoothKnot], Opening)>,
     cancel: &AtomicBool,
-) -> Option<()> {
+) -> Option<Opening> {
     let ends = cubic_endpoints(g)?;
     let (sites, active) = knot_sites(g, &ends);
     let handles = active.len();
@@ -599,55 +923,112 @@ fn fit_coordinates(
     // preconditioner. The prior is the inverse variance of a uniform pixel
     // displacement, scaled by the initial residual and quantization noise.
     let mut old = vec![[0.; 2]; count];
-    let mut model = linearize(g, src, field, &sites, handles, cancel)?;
-    let prior = 12. * (model.loss / (6 * src.width * src.height) as f64 + 1. / 12.);
-    let mut objective = model.loss;
+    let places = Sites { nodes: &sites, handles, fixed: &fixed };
+    let (smooth, mut opening) = smooth.map_or((&[][..], None), |(smooth, opening)| (smooth, Some(opening)));
+    let mut joins: Vec<Join> = smooth.iter().map(|&(id, arms, along)| {
+        let [a, b] = arms.map(|[curve, end]| handles + 2 * curve + end);
+        Join { sites: [sites[id], a, b], along, slope: Default::default() }
+    }).collect();
+    // Along a straight outline a handle slides without changing a pixel. Weighed one coordinate
+    // at a time, a join would then turn by sliding a handle past its curve's other end, so
+    // give both coordinates of its points the same weight. That turns it across the outline.
+    let turning = joins.iter().flat_map(|join| join.sites).collect::<Vec<_>>();
+    let even_out = |diagonal: &mut [[f64; 2]]| {
+        for &site in &turning {
+            diagonal[site] = [diagonal[site][0].max(diagonal[site][1]); 2];
+        }
+    };
+    // Put every joined knot on the line through its handles. The height is not quite linear
+    // in the moves, so correct it a few times. This also refreshes the slopes.
+    let straighten = |g: &mut FittedGeometry, joins: &mut [Join], moves: &mut [[f64; 2]], diagonal: &[[f64; 2]]| {
+        for _ in 0..if joins.is_empty() { 0 } else { 4 } {
+            assign(g, moves);
+            for join in joins.iter_mut() {
+                let mut at = join.sites.map(|site| {
+                    if site < handles {
+                        let n = &g.nodes[active[site]];
+                        [n.x, n.y]
+                    } else {
+                        let (curve, k) = ((site - handles) / 2, (site - handles) % 2);
+                        [g.cubics[curve].points[2 + 2 * k], g.cubics[curve].points[3 + 2 * k]]
+                    }
+                });
+                // A handle must stay on its own side of the knot, far enough that rounding the
+                // coordinates cannot turn it.
+                for (side, sign) in [(1, -1.), (2, 1.)] {
+                    let p = &g.cubics[(join.sites[side] - handles) / 2].points;
+                    let least = (vector_length(p[6] - p[0], p[7] - p[1]) / 4.).min(1.);
+                    let arm: f64 = (0..2).map(|k| sign * join.along[k] * (at[side][k] - at[0][k])).sum();
+                    for k in 0..2 {
+                        let push = sign * join.along[k] * (least - arm).max(0.);
+                        at[side][k] += push;
+                        moves[join.sites[side]][k] += push;
+                    }
+                }
+                let (height, slope) = corner_height(at).unwrap_or_default();
+                join.slope = slope;
+                let give: f64 = join.sites.iter().zip(&slope)
+                    .map(|(&s, d)| d[0] * d[0] / diagonal[s][0] + d[1] * d[1] / diagonal[s][1]).sum();
+                if give > 0. {
+                    join.shift(moves, diagonal, -height / give);
+                }
+            }
+        }
+        assign(g, moves);
+    };
+    if let Some(opening) = &mut opening {
+        even_out(&mut opening.diagonal);
+        straighten(g, &mut joins, &mut old, &opening.diagonal);
+    }
+    let mut model = linearize(g, src, field, &places, cancel)?;
+    let prior = opening.as_ref().map_or_else(
+        || 12. * (model.loss / (6 * src.width * src.height) as f64 + 1. / 12.),
+        |opening| opening.prior,
+    );
     let dot = |a: &[[f64; 2]], b: &[[f64; 2]]| {
         a.iter()
             .zip(b)
             .map(|(a, b)| a[0] * b[0] + a[1] * b[1])
             .sum::<f64>()
     };
+    let mut objective = model.loss + prior * dot(&old, &old);
     for _ in 0..FIT_PASSES {
-        let mut rhs: Vec<_> = old.iter().map(|d| [-prior * d[0], -prior * d[1]]).collect();
-        let mut diagonal = vec![[prior; 2]; count];
-        let contrast_norms: Vec<f64> = model
-            .contrasts
-            .iter()
-            .map(|color| color.iter().map(|&v| f64::from(v).powi(2)).sum())
-            .collect();
         // A single edge supplies one color direction, however many control points
         // influence this pixel. Factor the color out of its normal equation.
-        let variance_norms:Vec<f64>=model.contrasts.iter().map(|v|{
-            let c=v.map(f64::from);let w=c[3]+c[4]+c[5];
-            (w*w+(0..3).map(|k|(c[k]+c[k+3]).powi(2)).sum::<f64>())/3.
-        }).collect();
-        for px in &model.pixels {
-            let terms = &model.terms[px.from..px.to];
-            for group in terms.chunk_by(|a, b| a.contrast == b.contrast) {
-                let contrast = group[0].contrast;
-                let color = model.contrasts[contrast];
-                let residual: f64 = (0..6)
-                    .map(|k| f64::from(color[k]) * f64::from(px.residual[k]))
-                    .sum();
-                let norm = contrast_norms[contrast];
-                for s in group {
-                    for k in 0..2 {
-                        if !fixed[s.site][k] {
-                            let j = f64::from(s.direction[k]);
-                            rhs[s.site][k] += j * residual;
-                            diagonal[s.site][k] += j * j * norm;
-                        }
-                    }
+        let rhs = Sums::new(old.iter().map(|d| [-prior * d[0], -prior * d[1]]), &fixed);
+        let (rhs, _) = model.spread(rhs, |band, px, give| {
+            for edge in band.edges(px) {
+                let residual: f64 = (0..6).map(|k| f64::from(edge.contrast[k]) * f64::from(px.residual[k])).sum();
+                for term in band.terms(edge) {
+                    give.add(term, |d| d * residual);
                 }
             }
+            0.
+        });
+        let diagonal = Sums::new((0..count).map(|_| [prior; 2]), &fixed);
+        let (mut diagonal, _) = model.spread(diagonal, |band, px, give| {
+            for edge in band.edges(px) {
+                for term in band.terms(edge) {
+                    give.add(term, |d| d * d * edge.norm);
+                }
+            }
+            0.
+        });
+        if opening.is_none() {
+            opening = Some(Opening { prior, diagonal: diagonal.clone() });
         }
 
+        even_out(&mut diagonal);
         let precondition = |v: &[[f64; 2]]| {
-            v.iter()
-                .zip(&diagonal)
-                .map(|(x, h)| [x[0] / h[0], x[1] / h[1]])
-                .collect::<Vec<_>>()
+            let mut moves: Vec<_> = v.iter().zip(&diagonal).map(|(x, h)| [x[0] / h[0], x[1] / h[1]]).collect();
+            // Search only among moves that keep the joined knots smooth.
+            for join in &joins {
+                let lift = join.lift(&moves, &diagonal);
+                if lift.is_finite() {
+                    join.shift(&mut moves, &diagonal, -lift);
+                }
+            }
+            moves
         };
         let mut r = rhs;
         let mut p = precondition(&r);
@@ -668,45 +1049,39 @@ fn fit_coordinates(
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let mut ap: Vec<_> = p.iter().map(|x| [prior * x[0], prior * x[1]]).collect();
-            let mut observed_variance=0.;
-            for px in &model.pixels {
-                let terms=&model.terms[px.from..px.to];
-                // Linearization emits one contiguous contrast group per edge at this pixel.
-                // Distinct groups have distinct IDs, so matching ends imply a single group.
-                let edge=terms[0].contrast;
-                if edge==terms[terms.len()-1].contrast {
-                    let amount:f64=terms.iter().map(|s|f64::from(s.direction[0])*p[s.site][0]+f64::from(s.direction[1])*p[s.site][1]).sum();
-                    let force=amount*contrast_norms[edge];
-                    observed_variance+=amount*amount*variance_norms[edge];
-                    for s in terms {for k in 0..2 {if !fixed[s.site][k]{ap[s.site][k]+=f64::from(s.direction[k])*force;}}}
-                    continue;
+            let ap = Sums::new(p.iter().map(|x| [prior * x[0], prior * x[1]]), &fixed);
+            let (ap, observed_variance) = model.spread(ap, |band, px, give| {
+                let edges = band.edges(px);
+                let amount = |term: &CoordinateTerm| {
+                    let p = p[term.site as usize];
+                    f64::from(term.direction[0]) * p[0] + f64::from(term.direction[1]) * p[1]
+                };
+                if let [edge] = edges {
+                    let amount: f64 = band.terms(edge).iter().map(amount).sum();
+                    let force = amount * edge.norm;
+                    for term in band.terms(edge) {
+                        give.add(term, |d| d * force);
+                    }
+                    return amount * amount * edge.variance;
                 }
                 let mut shift = [0.; 6];
-                for s in &model.terms[px.from..px.to] {
-                    let amount = f64::from(s.direction[0]) * p[s.site][0]
-                        + f64::from(s.direction[1]) * p[s.site][1];
-                    for (v, c) in shift.iter_mut().zip(model.contrasts[s.contrast]) {
-                        *v += amount * f64::from(c);
-                    }
-                }
-                let white_alpha=shift[3]+shift[4]+shift[5];
-                observed_variance += (white_alpha*white_alpha+(0..3).map(|c|(shift[c]+shift[c+3]).powi(2)).sum::<f64>())/3.;
-                for group in terms.chunk_by(|a, b| a.contrast == b.contrast) {
-                    let force: f64 = shift
-                        .iter()
-                        .zip(model.contrasts[group[0].contrast])
-                        .map(|(v, c)| v * f64::from(c))
-                        .sum();
-                    for s in group {
-                        for k in 0..2 {
-                            if !fixed[s.site][k] {
-                                ap[s.site][k] += f64::from(s.direction[k]) * force;
-                            }
+                for edge in edges {
+                    for term in band.terms(edge) {
+                        let amount = amount(term);
+                        for (v, c) in shift.iter_mut().zip(&edge.contrast) {
+                            *v += amount * f64::from(*c);
                         }
                     }
                 }
-            }
+                for edge in edges {
+                    let force: f64 = shift.iter().zip(&edge.contrast).map(|(v, &c)| v * f64::from(c)).sum();
+                    for term in band.terms(edge) {
+                        give.add(term, |d| d * force);
+                    }
+                }
+                let white_alpha = shift[3] + shift[4] + shift[5];
+                (white_alpha * white_alpha + (0..3).map(|c| (shift[c] + shift[c + 3]).powi(2)).sum::<f64>()) / 3.
+            });
             let alpha = rz / dot(&p, &ap);
             for i in 0..count {
                 for k in 0..2 {
@@ -743,13 +1118,13 @@ fn fit_coordinates(
         let previous_objective = objective;
         while (step * peak).min(MAX_COORDINATE_MOVE) >= MIN_COORDINATE_MOVE {
             let reach = |d: f64| (step * d).clamp(-MAX_COORDINATE_MOVE, MAX_COORDINATE_MOVE);
-            let proposed: Vec<_> = old
+            let mut proposed: Vec<_> = old
                 .iter()
                 .zip(&delta)
                 .map(|(v, d)| [v[0] + reach(d[0]), v[1] + reach(d[1])])
                 .collect();
-            assign(g, &proposed);
-            let new_model = linearize(g, src, field, &sites, handles, cancel)?;
+            straighten(g, &mut joins, &mut proposed, &diagonal);
+            let new_model = linearize(g, src, field, &places, cancel)?;
             let loss = new_model.loss + prior * dot(&proposed, &proposed);
             // Accept against the integrated image and displacement cost.
             if loss < objective {
@@ -769,7 +1144,7 @@ fn fit_coordinates(
             break;
         }
     }
-    Some(())
+    opening
 }
 
 #[cfg(test)]
@@ -777,6 +1152,56 @@ mod tests {
     use super::*;
     use crate::contour_fitting::{Cubic, FitRegion};
     use crate::fitting::FitNode;
+
+    /// Two curves that leave one point, turned by half of `corner` to either side of a
+    /// straight run and bent by `bend` over eight pixels.
+    fn meeting(corner: f64, bend: f64, handle: f64) -> [[f64; 8]; 2] {
+        [-1., 1.].map(|side| {
+            let (sin, cos) = libm::sincos(corner / 2.);
+            let at = |x: f64, y: f64| [side * (x * cos + y * sin), x * sin - y * cos];
+            let points = [at(0., 0.), at(handle, 0.), at(5., bend / 3.), at(8., bend)];
+            std::array::from_fn(|k| points[k / 2][k % 2])
+        })
+    }
+
+    #[test]
+    fn a_corner_is_told_from_a_bend() {
+        for bend in [-3., 0., 3.] {
+            assert!(corner_angle(&meeting(0., bend, 2.7).map(|p| walk(&p))) < SHALLOW_CORNER, "{bend}");
+            assert!(corner_angle(&meeting(1., bend, 2.7).map(|p| walk(&p))) > SHALLOW_CORNER, "{bend}");
+        }
+        // A short handle that points aside makes no corner.
+        let mut curves = meeting(0., 1., 0.1);
+        curves[0][3] = 0.2;
+        assert!(corner_angle(&curves.map(|p| walk(&p))) < SHALLOW_CORNER);
+    }
+
+    #[test]
+    fn a_marked_corner_stays_only_if_the_curves_turn_there() {
+        for (corner, joined) in [(0.15, 1), (1., 0)] {
+            let [before, after] = meeting(corner, 1., 2.7).map(|p| p.map(|v| v + 16.));
+            let backwards = [6, 7, 4, 5, 2, 3, 0, 1].map(|k| before[k]);
+            let g = FittedGeometry {
+                layers: None,
+                cubic_storage_slots: 2,
+                cubics: [backwards, after].into_iter().enumerate().map(|(index, points)| Cubic { index, points }).collect(),
+                nodes: [[before[6], before[7]], [16.; 2], [after[6], after[7]]]
+                    .map(|[x, y]| FitNode { x, y, kind: 4, cubic: -1 })
+                    .into(),
+                regions: vec![FitRegion {
+                    bgra: [0; 4],
+                    pixel_count: 1,
+                    color_index: 0,
+                    parent: -1,
+                    contour: vec![0, 1, 2],
+                    boundary: vec![],
+                    edges: vec![[0, 1, -1, 0, 1, 0, 1], [1, 1, -1, 1, 2, 1, 2]],
+                }],
+            };
+            let image = OwnedImage { bgra: vec![0; 4 * 32 * 32], width: 32, height: 32 };
+            assert_eq!(smooth_joins(&g, &image).unwrap().len(), joined, "{corner}");
+        }
+    }
 
     #[test]
     fn reversed_shared_span_uses_graph_knots_even_when_coverage_is_rejected() {
@@ -819,8 +1244,8 @@ pub(crate) fn material_areas(g: &FittedGeometry, w: usize, h: usize) -> Vec<Vec<
     let field = PaintField { colors: &tags, paints: &RegionPaints::new() };
     let (rows, edges) = pieces(g, &field, h, &AtomicBool::new(false)).unwrap();
     let mut events = vec![Vec::<(usize, i32, f32, f32)>::new(); g.regions.len()];
-    for (y, row) in rows.into_iter().enumerate() {
-        for p in row {
+    for y in 0..h {
+        for p in rows.row(y) {
             if p.normal[0] == 0. { continue }
             let faces = edges[p.edge as usize].faces;
             for (region, dy) in [(faces[0], -p.normal[0]), (faces[1], p.normal[0])] {
@@ -900,9 +1325,10 @@ mod material_area_tests {
         let row: [u8; 12] = [60,40,20,255,130,110,90,255,140,120,100,255];
         let source = OwnedImage { width: 3, height: 2, bgra: row.repeat(2) };
         let sites = (0..6).collect::<Vec<_>>();
-        let model = linearize(&geometry, &source, &field, &sites, 6, &AtomicBool::new(false)).unwrap();
+        let sites = Sites { nodes: &sites, handles: 6, fixed: &[[false; 2]; 6] };
+        let model = linearize(&geometry, &source, &field, &sites, &AtomicBool::new(false)).unwrap();
         assert_eq!(model.loss, 0.);
-        assert!(model.contrasts.contains(&[-40.; 6]) || model.contrasts.contains(&[40.; 6]));
+        assert!(model.bands.iter().flat_map(|band| &band.edges).any(|edge| edge.contrast[0].abs() == 40.));
     }
 
 }

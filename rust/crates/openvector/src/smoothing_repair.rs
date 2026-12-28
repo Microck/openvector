@@ -211,45 +211,66 @@ impl RepairIndex {
         id
     }
 
-    fn query(&self, branch: usize, bounds: [f64; 4], visit: &mut impl FnMut(&IndexedEdge)) {
+    fn query<'a>(&'a self, branch: usize, bounds: [f64; 4], found: &mut Vec<&'a IndexedEdge>) {
         let node = &self.branches[branch];
         if !bounds_overlap(bounds, node.bounds) { return; }
         if let Some([left, right]) = node.children {
-            self.query(left, bounds, visit);
-            self.query(right, bounds, visit);
+            self.query(left, bounds, found);
+            self.query(right, bounds, found);
         } else {
-            for edge in &self.edges[node.start..node.end] {
-                if bounds_overlap(bounds, edge.bounds) { visit(edge); }
-            }
+            found.extend(self.edges[node.start..node.end].iter().filter(|edge| bounds_overlap(bounds, edge.bounds)));
         }
     }
 
-    fn crossings(&self, regions: &[crate::contours::Region], nearby: &[Vec<[usize; 2]>],
-        points: &[P], region: usize, sample: usize) -> (i64, i64) {
+    /// Signed and absolute crossings of every edge, by region and sample. The edges of
+    /// a leaf lie close together, so one search of the tree serves them all.
+    fn crossings(&self, regions: &[crate::contours::Region], nearby: &[Vec<[usize; 2]>], points: &[P]) -> Vec<Vec<(i64, i64)>> {
+        let leaf = |node: &EdgeBranch| {
+            let mut candidates = Vec::new();
+            self.query(0, node.bounds, &mut candidates);
+            self.edges[node.start..node.end].iter()
+                .map(|edge| (edge.region, edge.sample, Self::edge(edge, &candidates, regions, nearby, points)))
+                .filter(|&(_, _, counts)| counts != (0, 0)).collect::<Vec<_>>()
+        };
+        let leaves = |node: &&EdgeBranch| node.children.is_none();
+        #[cfg(not(target_arch = "wasm32"))]
+        let crossed: Vec<_> = {
+            use rayon::prelude::*;
+            self.branches.par_iter().filter(leaves).flat_map_iter(leaf).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let crossed: Vec<_> = self.branches.iter().filter(leaves).flat_map(leaf).collect();
+        let mut counts: Vec<_> = self.contour_lengths.iter().map(|&n| vec![(0, 0); n]).collect();
+        for (region, sample, count) in crossed { counts[region][sample] = count; }
+        counts
+    }
+
+    fn edge(edge: &IndexedEdge, candidates: &[&IndexedEdge], regions: &[crate::contours::Region],
+        nearby: &[Vec<[usize; 2]>], points: &[P]) -> (i64, i64) {
+        let (region, sample) = (edge.region, edge.sample);
         let contour = &regions[region].contour;
         let first = contour[sample];
         let last = contour[(sample + 1) % contour.len()];
         let (a, b) = (points[first], points[last]);
-        let bounds = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
         let (mut signed, mut absolute) = (0, 0);
-        self.query(0, bounds, &mut |edge| {
-            let other = &regions[edge.region].contour;
-            let other_first = other[edge.sample];
-            let other_last = other[(edge.sample + 1) % other.len()];
-            let c = if last == other_last && region == edge.region {
+        for found in candidates.iter().filter(|found| bounds_overlap(edge.bounds, found.bounds)) {
+            let other = &regions[found.region].contour;
+            let other_first = other[found.sample];
+            let other_last = other[(found.sample + 1) % other.len()];
+            let c = if last == other_last && region == found.region {
                 adjacent_crossing(a, points[contour[(sample + 2) % contour.len()]],
-                    points[other_first], points[other[(edge.sample + 2) % other.len()]], b)
+                    points[other_first], points[other[(found.sample + 2) % other.len()]], b)
             } else if first != other_first && first != other_last && last != other_first && last != other_last {
                 crossing(a, b, points[other_first], points[other_last])
             } else { 0 };
             if c != 0 {
                 // Caller associations can repeat. Their multiplicity is part of
                 // the directed count, even though each indexed edge occurs once.
-                let copies = nearby[first].iter().filter(|&&id| id == [edge.region, edge.sample]).count() as i64;
+                let copies = nearby[first].iter().filter(|&&id| id == [found.region, found.sample]).count() as i64;
                 absolute += c.abs() * copies;
-                if region == edge.region { signed += c * copies; }
+                if region == found.region { signed += c * copies; }
             }
-        });
+        }
         (signed, absolute)
     }
 }
@@ -375,17 +396,7 @@ impl<'a> ContourRepair<'a> {
         } else {
             self.index.as_mut().unwrap().refit(&s.geometry.regions, s.points);
         }
-        let index = self.index.as_ref().unwrap();
-        let counts = |id: usize| (0..s.geometry.regions[id].contour.len())
-            .map(|sample| index.crossings(&s.geometry.regions, self.nearby_edges, s.points, id, sample))
-            .collect::<Vec<_>>();
-        #[cfg(not(target_arch = "wasm32"))]
-        let crossings: Vec<_> = {
-            use rayon::prelude::*;
-            (0..s.geometry.regions.len()).into_par_iter().map(counts).collect()
-        };
-        #[cfg(target_arch = "wasm32")]
-        let crossings: Vec<_> = (0..s.geometry.regions.len()).map(counts).collect();
+        let crossings = self.index.as_ref().unwrap().crossings(&s.geometry.regions, self.nearby_edges, s.points);
         decayed + crossings.into_iter().enumerate()
             .map(|(id, counts)| self.apply_region(s, id, Some(&counts))).sum::<i64>()
     }
@@ -419,10 +430,10 @@ mod indexed_repair_tests {
         let nearby: Vec<Vec<_>> = (0..points.len()).map(|node| all.iter().enumerate()
             .flat_map(|(i, &edge)| std::iter::repeat_n(edge, (i + node + seed) % 4)).collect()).collect();
         if points.iter().flatten().all(|v| v.is_finite()) {
-            let index = RepairIndex::new(&g.regions, points);
+            let counts = RepairIndex::new(&g.regions, points).crossings(&g.regions, &nearby, points);
             for (id, r) in g.regions.iter().enumerate() {
                 for sample in 0..r.contour.len() {
-                    assert_eq!(index.crossings(&g.regions, &nearby, points, id, sample),
+                    assert_eq!(counts[id][sample],
                         edge_crossings(&g.regions, &nearby, points, id, sample), "seed={seed} region={id} sample={sample}");
                 }
             }
@@ -502,9 +513,10 @@ mod indexed_repair_tests {
             let all: Vec<_> = g.regions.iter().enumerate().flat_map(|(id, r)|
                 (0..r.contour.len()).map(move |sample| [id, sample])).collect();
             let nearby = vec![all; points.len()];
+            let counts = index.crossings(&g.regions, &nearby, &points);
             for (id, r) in g.regions.iter().enumerate() {
                 for sample in 0..r.contour.len() {
-                    assert_eq!(index.crossings(&g.regions, &nearby, &points, id, sample),
+                    assert_eq!(counts[id][sample],
                         edge_crossings(&g.regions, &nearby, &points, id, sample));
                 }
             }

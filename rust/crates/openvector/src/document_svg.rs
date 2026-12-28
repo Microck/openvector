@@ -62,6 +62,8 @@ struct LevelPaths {
 }
 
 const MIN_SPLIT_SAVING: u64 = 256 * 256;
+// Multiplying a grid point by 100 must stay within the 52-bit delta range.
+pub(crate) const GRID_LIMIT: u64 = 1 << 45;
 const PIXEL_CENTS: i64 = crate::curve_coverage::PATH_UNITS as i64 * 100;
 
 #[derive(Clone, Copy)]
@@ -180,6 +182,121 @@ impl LevelPath {
 }
 
 impl Writer<'_> {
+    fn rings(&mut self, rings: &[crate::paint_layers::Ring]) {
+        self.position = [0, 0];
+        self.last = 0;
+        for ring in rings {
+            let [_, _, _, _, x, y] = *ring.last().unwrap();
+            self.command(b'M', &[100 * x, 100 * y]);
+            for segment in ring {
+                self.command(b'C', &segment.map(|v| 100 * v));
+            }
+            self.svg.push('Z');
+            self.last = b'Z';
+        }
+    }
+
+    fn shade_gradient(&mut self, i: usize, g: &crate::paint_layers::Gradient) {
+        use crate::{curve_coverage::PATH_UNITS, paint_layers::Axis, region_gradient::svg_number};
+        let n = |q: f64| svg_number(q * PATH_UNITS, 7);
+        let (tag, space) = match g.axis {
+            Axis::Radial(q) => {
+                ("radialGradient", format!(r#"cx="0" cy="0" r="1" gradientTransform="matrix({})""#, q.map(n).join(" ")))
+            }
+            Axis::Linear([[x, y], [u, v]]) => {
+                ("linearGradient", format!(r#"x1="{}" y1="{}" x2="{}" y2="{}""#, n(x), n(y), n(u), n(v)))
+            }
+        };
+        write!(self.svg, r#"<{tag} id="l{i}" gradientUnits="userSpaceOnUse" {space}>"#).unwrap();
+        for &(t, [b, g, r, a]) in &g.stops {
+            write!(self.svg, r#"<stop offset="{}" stop-color="{}""#, svg_number(t, 7), svg_color([r, g, b])).unwrap();
+            if a != 255 {
+                write!(self.svg, r#" stop-opacity="{}""#, svg_number(f64::from(a) / 255., 7)).unwrap();
+            }
+            self.svg.push_str("/>");
+        }
+        write!(self.svg, "</{tag}>").unwrap();
+    }
+
+    fn shades(&mut self, shades: &[crate::paint_layers::Shade], seq: &mut usize) -> Result<(), VectorOutputError> {
+        use crate::{paint_layers::ShadePaint, region_gradient::svg_number};
+        for run in shades.chunk_by(|a, b| {
+            matches!((&a.paint, &b.paint), (ShadePaint::Solid(p), ShadePaint::Solid(q))
+                if p[3] < 255 && q[3] < 255 && p[..3] == q[..3])
+        }) {
+            let s = &run[0];
+            let i = *seq;
+            *seq += 1;
+            self.checkpoint()?;
+            let fill = match &s.paint {
+                ShadePaint::Mask(inside) => {
+                    write!(self.svg, r#"<mask id="m{i}" mask-type="alpha"><path fill-rule="evenodd" fill="white" d=""#)
+                        .unwrap();
+                    self.rings(&s.rings);
+                    write!(self.svg, r#""/></mask><g mask="url(#m{i})">"#).unwrap();
+                    self.shades(inside, seq)?;
+                    self.svg.push_str("</g>");
+                    continue;
+                }
+                ShadePaint::Solid([b, g, r, _]) if run.len() > 1 => {
+                    // For a common pigment only the transmittances multiply.
+                    // Composite coverage in the mask so the browser rounds
+                    // the color once, even through many faint bands.
+                    let [w, h] = self.canvas_size.map(|v| v * crate::curve_coverage::PATH_UNITS as i64);
+                    write!(self.svg, r#"<mask id="m{i}" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}">"#).unwrap();
+                    for layer in run {
+                        self.checkpoint()?;
+                        let ShadePaint::Solid([_, _, _, a]) = layer.paint else { unreachable!() };
+                        let opacity = svg_number(f64::from(a) / 255., 7);
+                        write!(self.svg, r#"<path fill-rule="evenodd" fill="white" opacity="{opacity}" d=""#).unwrap();
+                        self.rings(&layer.rings);
+                        self.svg.push_str("\"/>");
+                    }
+                    let color = svg_color([*r, *g, *b]);
+                    write!(self.svg, r#"</mask><path mask="url(#m{i})" fill="{color}" d="M0 0H{w}V{h}H0Z"/>"#).unwrap();
+                    continue;
+                }
+                ShadePaint::Solid([b, g, r, a]) => {
+                    let mut paint = format!(r#"fill="{}""#, svg_color([*r, *g, *b]));
+                    if *a != 255 {
+                        write!(paint, r#" opacity="{}""#, svg_number(f64::from(*a) / 255., 7)).unwrap();
+                    }
+                    paint
+                }
+                ShadePaint::Gradient(g) | ShadePaint::Overprint(g) => {
+                    self.shade_gradient(i, g);
+                    format!(r#"fill="url(#l{i})""#)
+                }
+            };
+            if matches!(s.paint, ShadePaint::Overprint(_)) {
+                // Equal exposure per deposit. Reducing the accumulated group
+                // by k/(k+1) before each new path keeps the inside opaque.
+                write!(self.svg, "<g {fill}>").unwrap();
+                for k in (1..s.rings.len()).rev() {
+                    write!(self.svg, r#"<g opacity="{}">"#, svg_number(k as f64 / (k + 1) as f64, 7)).unwrap();
+                }
+                for (j, ring) in s.rings.iter().enumerate() {
+                    if j != 0 {
+                        self.svg.push_str("</g>");
+                    }
+                    if let Some(k) = s.rings[..j].iter().position(|v| v == ring) {
+                        write!(self.svg, r##"<use xlink:href="#s{i}-{k}"/>"##).unwrap();
+                    } else {
+                        write!(self.svg, r#"<path id="s{i}-{j}" d=""#).unwrap();
+                        self.rings(std::slice::from_ref(ring));
+                        self.svg.push_str("\"/>");
+                    }
+                }
+                self.svg.push_str("</g>");
+            } else {
+                write!(self.svg, r#"<path fill-rule="evenodd" {fill} d=""#).unwrap();
+                self.rings(&s.rings);
+                self.svg.push_str("\"/>");
+            }
+        }
+        Ok(())
+    }
+
     fn include_bounds(&mut self, id: usize, bounds: lyon_geom::Box2D<f64>) {
         self.paint_bounds.entry(id).and_modify(|b| *b = crate::curve_topology::hull(*b, bounds)).or_insert(bounds);
     }
@@ -212,7 +329,7 @@ impl Writer<'_> {
             return Ok(n);
         }
         let scaled = value * crate::curve_coverage::PATH_UNITS;
-        let cents = if scaled.fract() == 0. && scaled.abs() < (1_u64 << 45) as f64 {
+        let cents = if scaled.fract() == 0. && scaled.abs() < GRID_LIMIT as f64 {
             (scaled as i64) * 100
         } else {
             stream_hundredths(value).and_then(|n| n.checked_mul(crate::curve_coverage::PATH_UNITS as i64))
@@ -633,8 +750,9 @@ pub(crate) fn serialize_painted(
         "<svg width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" xmlns=\"http://www.w3.org/2000/svg\">",
         opts.output_width, opts.output_height, opts.width, opts.height
     );
-    let cutouts = additive_cutouts(&opts, input.geometry);
-    let paints = paints.filter(|p| !opts.thin_stroke && !p.is_empty());
+    let surface = crate::paint_layers::surface(input.geometry, &opts);
+    let cutouts = surface.is_none() && additive_cutouts(&opts, input.geometry);
+    let paints = paints.filter(|p| surface.is_none() && !opts.thin_stroke && !p.is_empty());
     let mut gradient_ids = HashMap::new();
     let mut repeated = HashSet::new();
     if let Some(paints) = paints {
@@ -664,7 +782,7 @@ pub(crate) fn serialize_painted(
     }
     svg.push_str(r#"<g transform="scale(.0625)">"#);
     let mut cents = HashMap::new();
-    let retained = retained_curves(input, &mut cents, output)?;
+    let retained = if surface.is_some() { Default::default() } else { retained_curves(input, &mut cents, output)? };
     let mut writer = Writer {
         output,
         gradient_ids,
@@ -690,7 +808,14 @@ pub(crate) fn serialize_painted(
         canvas_backing: canvas.is_some(),
         stroke: opts.thin_stroke,
     };
-    walk_vector_output(input.geometry, &opts, &mut writer)?;
+    if let Some(shades) = surface {
+        writer.svg.push_str(r#"<g xmlns:xlink="http://www.w3.org/1999/xlink">"#);
+        writer.progress(crate::vector_output::export_progress_percent(0))?;
+        writer.shades(&shades.0, &mut 0)?;
+        writer.svg.push_str("</g>");
+    } else {
+        walk_vector_output(input.geometry, &opts, &mut writer)?;
+    }
     writer.drain()?;
     writer.finish_level()?;
     if cutouts { writer.svg.push_str("</g>"); }
