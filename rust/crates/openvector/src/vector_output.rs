@@ -265,16 +265,21 @@ fn opaque_silhouette(geometry: &FittedGeometry, options: &VectorOutputOptions, o
     }
     let mut loops = Vec::new();
     if !open { return loops; }
-    while let Some(mut entry) = leaving.first_entry() {
-        let mut next = entry.get_mut().pop();
+    let take = |leaving: &mut BTreeMap<i64, Vec<_>>, node: i64| {
+        let edges = leaving.get_mut(&node)?;
+        let edge = edges.pop();
+        if edges.is_empty() { leaving.remove(&node); }
+        edge
+    };
+    while let Some((&start, _)) = leaving.first_key_value() {
+        let mut next = take(&mut leaving, start);
         let mut kind = START_OUTER;
         while let Some((id, index, reversed)) = next {
             loops.push((id, index, reversed, kind));
             kind = START_CONTINUE;
             let end = regions[id].edges[index][if reversed { 3 } else { 4 }];
-            next = leaving.get_mut(&end).and_then(Vec::pop);
+            next = take(&mut leaving, end);
         }
-        leaving.retain(|_, edges| !edges.is_empty());
     }
     loops
 }

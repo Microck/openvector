@@ -105,7 +105,7 @@ fn pattern<const N: usize>(axis: Axis, matrix: [f64; 6], stops: &[(f64, [f64; N]
     // A zero-length part is a hard edge.
     let ends = [(from, first.1)].into_iter().chain(stops.iter().copied()).chain([(to, last.1)])
         .map(|(t, color)| ((t - from) / (to - from), color)).collect::<Vec<_>>();
-    let parts: Vec<_> = ends.windows(2).filter(|p| p[1].0 - p[0].0 > 1e-6).collect();
+    let parts: Vec<_> = ends.windows(2).filter(|p| p[1].0 > p[0].0).collect();
     let part = |p: &[(f64, [f64; N])]| format!("<</FunctionType 2/Domain[0 1]/C0[{}]/C1[{}]/N 1>>", numbers(&p[0].1), numbers(&p[1].1));
     let function = if let [only] = parts[..] { part(only) } else {
         format!("<</FunctionType 3/Domain[0 1]/Functions[{}]/Bounds[{}]/Encode[{}]>>",
