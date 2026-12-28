@@ -363,7 +363,12 @@ pub(super) fn expose(f: &mut Field, w: usize, ground: usize, shades: &mut Vec<Sh
         if samples.len() < 2 * 7 {
             continue;
         }
-        let Some(cones) = infer(&samples, cancel) else { continue };
+        let cones = infer(&samples, cancel);
+        // An interrupted fit can still return its last estimate.
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(cones) = cones else { continue };
         let on: std::collections::BTreeSet<_> = points.iter().map(|&v| surface[v]).collect();
         let same = |j: usize| on.contains(&surface[j]);
         let mut spill = false;
