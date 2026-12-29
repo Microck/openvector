@@ -93,9 +93,39 @@ pub fn decode_jpeg(encoded: &[u8]) -> Result<DecodedImage, InputError> {
     Ok(DecodedImage { width: p.width, height: p.height, bgra: p.bgra, has_alpha: false, format: "jpeg", jpeg_block_span: Some(p.block_span), jpeg_quantization: p.quantization.map(std::sync::Arc::new) })
 }
 
+#[path = "jpeg-shading.rs"]
+pub(crate) mod shading;
+
 /// Compact block evidence retained after decoding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JpegQuantization {
+    pub(crate) flat: Option<FlatEvidence>,
+    pub(crate) shading: Option<shading::Evidence>,
+}
+
+impl JpegQuantization {
+    fn from_frame(frame: &crate::jpeg_coefficients::JpegCoefficients, luma: &[u8]) -> Option<Self> {
+        let shading = shading::Evidence::find(frame, luma);
+        let flat = FlatEvidence::from_frame(frame, luma)
+            .filter(|_| shading.is_none() || !shading::has_ramp(&frame.components[0]));
+        (flat.is_some() || shading.is_some()).then_some(Self { flat, shading })
+    }
+
+    pub(crate) fn restore_shading(
+        &self, image: &crate::image_resize::OwnedImage, cancel: &std::sync::atomic::AtomicBool,
+    ) -> Option<(Vec<u8>, crate::jpeg_partition::BlockNoise)> {
+        let evidence = self.shading.as_ref()?;
+        let (pixels, mean_variance) = evidence.restore(image.width, image.height, &image.bgra, cancel)?;
+        let noise = crate::jpeg_partition::BlockNoise::measure(
+            image, &pixels, mean_variance, evidence.slope_variance(), |x, y| evidence.alternating_at(x, y),
+        );
+        Some((pixels, noise))
+    }
+}
+
+/// Evidence that fixed paints can explain the drawing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FlatEvidence {
     planes: Vec<BlockMeans>,
     strokes: Vec<Stroke>,
 }
@@ -157,7 +187,7 @@ impl Stroke {
         for j in 0..8 {
             for i in 0..8 {
                 let p = (top + j).min(height - 1) * width + (left + i).min(width - 1);
-                profile[if self.stride == 1 { i } else { j }] += JpegQuantization::level(paint(p), 0) / 8.;
+                profile[if self.stride == 1 { i } else { j }] += component_level(paint(p), 0) / 8.;
             }
         }
         // The orthonormal 8x8 DCT with one zero frequency is sqrt(2)
@@ -180,22 +210,34 @@ fn extrema(values: impl Iterator<Item = f64>) -> (f64, f64) {
     values.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
 }
 
+/// Project BGRA to the signed component values used by the forward DCT.
+fn component_level([b, g, r, _]: [u8; 4], channel: usize) -> f64 {
+    let [b, g, r] = [b, g, r].map(f64::from);
+    match channel {
+        0 => 0.114 * b + 0.587 * g + 0.299 * r - 128.,
+        1 => 0.5 * b - 0.331264 * g - 0.168736 * r,
+        _ => -0.081312 * b - 0.418688 * g + 0.5 * r,
+    }
+}
+
 /// How far the coverage fit can move a label edge, in whole pixels.
 const REACH: usize = (crate::curve_coverage::MAX_COORDINATE_MOVE
     * crate::curve_coverage::FIT_PASSES as f64) as usize;
 
-impl JpegQuantization {
+/// Visible blocks in scan order, excluding MCU padding.
+fn blocks(component: &JpegComponent) -> impl Iterator<Item = &[i32; 64]> {
+    component.blocks.chunks(component.block_stride)
+        .take(component.blocks_per_column)
+        .flat_map(move |row| &row[..component.blocks_per_line])
+}
+
+impl FlatEvidence {
     fn from_frame(frame: &crate::jpeg_coefficients::JpegCoefficients, luma: &[u8]) -> Option<Self> {
         let y = frame.components.first()?;
         // An 8x8 constant block has DC = 8 * (level - 128). If a one-byte
         // change is resolvable, keep local paints without a speculative trace.
         if y.quantization_table[0] <= 8 || y.h != frame.max_h || y.v != frame.max_v {
             return None;
-        }
-        fn blocks(component: &JpegComponent) -> impl Iterator<Item = &[i32; 64]> {
-            component.blocks.chunks(component.block_stride)
-                .take(component.blocks_per_column)
-                .flat_map(move |row| &row[..component.blocks_per_line])
         }
         let detail = |c: &JpegComponent| blocks(c)
             .map(|b| b[1..].iter().any(|&ac| ac != 0)).collect::<Vec<_>>();
@@ -256,18 +298,8 @@ impl JpegQuantization {
         })
     }
 
-    // Project BGRA to the signed component values used by the forward DCT.
-    fn level([b, g, r, _]: [u8; 4], channel: usize) -> f64 {
-        let [b, g, r] = [b, g, r].map(f64::from);
-        match channel {
-            0 => 0.114 * b + 0.587 * g + 0.299 * r - 128.,
-            1 => 0.5 * b - 0.331264 * g - 0.168736 * r,
-            _ => -0.081312 * b - 0.418688 * g + 0.5 * r,
-        }
-    }
-
     fn palette_range(&self, channel: usize, palette: &[[u8; 4]]) -> std::ops::RangeInclusive<f64> {
-        let (low, high) = extrema(palette.iter().map(|&ink| Self::level(ink, channel)));
+        let (low, high) = extrema(palette.iter().map(|&ink| component_level(ink, channel)));
         // Two rounded levels can differ by one DC bin.
         let step = self.planes[channel].level_step();
         low - step..=high + step
@@ -332,9 +364,9 @@ impl JpegQuantization {
                 })? as u8;
             }
             // Two rounded levels are uncertain by one DC bin in total.
-            let levels = [0, 1, 2].map(|c| Self::level(ink, c));
+            let levels = [0, 1, 2].map(|c| component_level(ink, c));
             samples.filter(|&&p| self.planes.iter().enumerate().all(|(c, plane)| {
-                (Self::level(p, c) - levels[c]).abs() <= plane.level_step()
+                (component_level(p, c) - levels[c]).abs() <= plane.level_step()
             })).nth(n / 2)?;
             colors.push(ink);
         }
@@ -349,27 +381,47 @@ impl JpegQuantization {
     }
 
     /// Mixing fixed paints cannot extend their range in any component.
-    /// Require a solid 2x2 patch so one ringing pixel cannot veto a trial.
-    pub(crate) fn covers_levels(&self, width: usize, pixels: &[u8], palette: &[[u8; 4]]) -> bool {
+    /// Even a solid patch can be ringing repeated along a straight edge.
+    /// Test whether the stored blocks allow all samples to stay in range.
+    pub(crate) fn covers_levels(
+        &self, width: usize, pixels: &[u8], palette: &[[u8; 4]], shading: Option<&shading::Evidence>,
+    ) -> bool {
         if palette.is_empty() { return true; }
         let pixels = pixels.as_chunks::<4>().0;
         for (channel, plane) in self.planes.iter().enumerate() {
             let range = self.palette_range(channel, palette);
+            // The pixel check compares two rounded levels. The block check
+            // already allows the observed coefficient its own half step.
+            let half = plane.level_step() / 2.;
+            let inks = range.start() + half..=range.end() - half;
             // The patch spans two samples of this component on each axis,
             // so a single ringing sample of a subsampled plane cannot veto.
             let (patch_w, patch_h) = (plane.width / 4, plane.height / 4);
             let height = pixels.len() / width;
+            let columns = width.div_ceil(plane.width);
+            let mut checked = None;
             for y in patch_h - 1..height {
                 for x in patch_w - 1..width {
                     let color = pixels[y * width + x];
-                    if range.contains(&Self::level(color, channel)) {
+                    if range.contains(&component_level(color, channel)) {
                         continue;
                     }
                     let solid = (y + 1 - patch_h..=y).all(|py| {
                         pixels[py * width + x + 1 - patch_w..=py * width + x].iter().all(|&p| p == color)
                     });
-                    if solid {
-                        return false;
+                    if !solid { continue; }
+                    let Some(shading) = shading else { return false };
+                    let checked = checked.get_or_insert_with(|| vec![false; plane.dc.len()]);
+                    // The patch can straddle blocks. Each successful test
+                    // covers every other patch in the same block.
+                    for row in (y + 1 - patch_h) / plane.height..=y / plane.height {
+                        for col in (x + 1 - patch_w) / plane.width..=x / plane.width {
+                            let block = row * columns + col;
+                            if !checked[block] {
+                                if !shading.allows_range(channel, block, &inks) { return false; }
+                                checked[block] = true;
+                            }
+                        }
                     }
                 }
             }
@@ -406,7 +458,7 @@ impl JpegQuantization {
                 while next < (top + plane.height + REACH).min(height) {
                     if cancelled() { return false; }
                     for (x, level) in levels.iter_mut().enumerate() {
-                        *level = Self::level(paint(next * width + x), channel);
+                        *level = component_level(paint(next * width + x), channel);
                     }
                     for (x, range) in horizontal[next % rows].iter_mut().enumerate() {
                         *range = extrema(levels[x.saturating_sub(REACH)..(x + REACH + 1).min(width)]
@@ -425,7 +477,7 @@ impl JpegQuantization {
                     for col in left..left + plane.width {
                         let x = col.min(width - 1);
                         let i = y * width + x;
-                        raw += Self::level(pixels[i], channel);
+                        raw += component_level(pixels[i], channel);
                         decoded_detail |= pixels[i] != pixels[first];
                         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
                         for ny in y.saturating_sub(REACH)..=(y + REACH).min(height - 1) {
@@ -464,7 +516,7 @@ mod jpeg_evidence_tests {
     #[test]
     fn component_windows_share_projections_across_partial_blocks_and_stop_on_cancel() {
         let (width, height) = (19, 27);
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![BlockMeans {
                 width: 8, height: 8, step: 16, dc: vec![0; 12], detail: vec![false; 12],
             }],
@@ -489,7 +541,7 @@ mod jpeg_evidence_tests {
         let y = BlockMeans { detail: vec![false; 7], width: 8, height: 8, step: 16, dc: vec![-32,-32,-32,-32,-32,32,32] };
         let cb = BlockMeans { detail: vec![false; 4], width: 16, height: 8, step: 16, dc: vec![0,1,5,9] };
         let cr = BlockMeans { dc: vec![0;4], ..cb.clone() };
-        let mut jpeg = JpegQuantization {
+        let mut jpeg = FlatEvidence {
             planes: vec![y, cb, cr], strokes: vec![],
         };
         let dark = [64,64,64,255];
@@ -507,7 +559,7 @@ mod jpeg_evidence_tests {
     fn plateau_inks_must_cover_mixed_blocks_and_resolve_chroma() {
         let y = BlockMeans { detail: vec![false, true, false], width: 8, height: 8, step: 16, dc: vec![-32, 0, 32] };
         let uv = BlockMeans { dc: vec![0;3], detail: vec![false; 3], ..y.clone() };
-        let mut jpeg = JpegQuantization {
+        let mut jpeg = FlatEvidence {
             planes: vec![y, uv.clone(), uv], strokes: vec![],
         };
         let dark = [64,64,64,255];
@@ -559,7 +611,7 @@ mod jpeg_evidence_tests {
             dc: vec![-30, -10, -20, 20, 10, 30, -30, -10, -20, 20, 10, 30],
         };
         let c = BlockMeans { detail: vec![false; 3], width: 16, height: 16, step: 16, dc: vec![10, 0, -10] };
-        let mut evidence = JpegQuantization {
+        let mut evidence = FlatEvidence {
             planes: vec![y, c.clone(), c], strokes: vec![],
         };
         let luma: Vec<_> = (0..48 * 16).map(|p| {
@@ -575,7 +627,7 @@ mod jpeg_evidence_tests {
     fn chroma_checks_use_the_final_sample_in_a_partial_block() {
         let y = BlockMeans { detail: vec![false; 5], width: 8, height: 8, step: 16, dc: vec![-32, -32, 0, 0, 8] };
         let c = BlockMeans { detail: vec![false; 3], width: 16, height: 8, step: 16, dc: vec![-16, 0, 12] };
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![y, c.clone(), c], strokes: vec![],
         };
         let mut row = vec![64; 16];
@@ -590,29 +642,29 @@ mod jpeg_evidence_tests {
 
     #[test]
     fn small_light_patch_cannot_be_painted_with_dark_and_beige_inks() {
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![BlockMeans { detail: vec![true], width: 8, height: 8, step: 40, dc: vec![0] }],
             strokes: vec![],
         };
         let mut pixels = [[30, 30, 30, 255]; 64];
         let palette = [[30, 30, 30, 255], [200, 226, 243, 255]];
         pixels[9] = [255; 4];
-        assert!(evidence.covers_levels(8, pixels.as_flattened(), &palette));
+        assert!(evidence.covers_levels(8, pixels.as_flattened(), &palette, None));
         for i in [10, 17, 18] { pixels[i] = [255; 4]; }
-        assert!(!evidence.covers_levels(8, pixels.as_flattened(), &palette));
-        assert!(evidence.covers_levels(8, pixels.as_flattened(), &[palette[0], [255; 4]]));
+        assert!(!evidence.covers_levels(8, pixels.as_flattened(), &palette, None));
+        assert!(evidence.covers_levels(8, pixels.as_flattened(), &[palette[0], [255; 4]], None));
     }
 
     #[test]
     fn solid_color_outside_the_chroma_range_vetoes_a_gray_palette() {
         let plane = BlockMeans { detail: vec![false], width: 8, height: 8, step: 40, dc: vec![0] };
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![plane.clone(), plane.clone(), plane],
             strokes: vec![],
         };
         let palette = [[0, 0, 0, 255], [255; 4]];
         let blue = [[255, 0, 0, 255]; 64];
-        assert!(!evidence.covers_levels(8, blue.as_flattened(), &palette));
+        assert!(!evidence.covers_levels(8, blue.as_flattened(), &palette, None));
     }
 
     #[test]
@@ -620,7 +672,7 @@ mod jpeg_evidence_tests {
         // 4:2:0: each chroma sample covers 2x2 pixels, so its patch is 4x4.
         let luma = BlockMeans { detail: vec![false; 4], width: 8, height: 8, step: 40, dc: vec![0; 4] };
         let chroma = BlockMeans { detail: vec![false], width: 16, height: 16, step: 40, dc: vec![0] };
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![luma, chroma.clone(), chroma],
             strokes: vec![],
         };
@@ -630,15 +682,15 @@ mod jpeg_evidence_tests {
         let mut pixels = [gray; 256];
         // One overshooting chroma sample: a solid 2x2 patch of blue.
         for i in [34, 35, 50, 51] { pixels[i] = [255, 96, 96, 255]; }
-        assert!(evidence.covers_levels(16, pixels.as_flattened(), &palette));
+        assert!(evidence.covers_levels(16, pixels.as_flattened(), &palette, None));
         // Two samples on each axis are real color the palette cannot reach.
         for y in 2..6 { for x in 2..6 { pixels[y * 16 + x] = [255, 96, 96, 255]; } }
-        assert!(!evidence.covers_levels(16, pixels.as_flattened(), &palette));
+        assert!(!evidence.covers_levels(16, pixels.as_flattened(), &palette, None));
     }
 
     #[test]
     fn subpixel_motion_on_both_axes_reaches_a_diagonal_neighbor() {
-        let evidence = JpegQuantization {
+        let evidence = FlatEvidence {
             planes: vec![BlockMeans { detail: vec![true, false, false, false], width: 8, height: 8, step: 16, dc: vec![0, 0, 0, -64] }],
             strokes: vec![],
         };
@@ -651,7 +703,7 @@ mod jpeg_evidence_tests {
 
     #[test]
     fn only_a_nearby_edge_can_explain_detail_in_a_flat_block() {
-        let mut evidence = JpegQuantization {
+        let mut evidence = FlatEvidence {
             planes: vec![BlockMeans { detail: vec![true, false], width: 8, height: 8, step: 16, dc: vec![4, -64] }],
             strokes: vec![],
         };

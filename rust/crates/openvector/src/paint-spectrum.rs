@@ -199,7 +199,7 @@ const AXIS_ERROR: f64 = 3.;
 
 // Isolate a straight, well-sampled color ramp even if its end touches
 // another family in the histogram. Infer the two anchors from the source.
-fn main_axis(image: &OwnedImage, hist: &[usize], sum: &[Color]) -> Option<[Color; 2]> {
+fn main_axis(image: &OwnedImage, hist: &[usize], sum: &[Color], mean_variance: f64) -> Option<[Color; 2]> {
     let dominant = (0..hist.len()).max_by_key(|&i| hist[i])?;
     let centroid = |i: usize| sum[i].map(|t| t / hist[i] as f64);
     let a = centroid(dominant);
@@ -234,6 +234,10 @@ fn main_axis(image: &OwnedImage, hist: &[usize], sum: &[Color]) -> Option<[Color
     // A bend can leave a well-sampled straight part in one ramp. A second
     // paint needs two incompatible colors at the same measured position.
     // The sample and axis have disjoint rounding bounds at twice the radius.
+    // The axis averages many blocks, but the sample shares one JPEG mean.
+    // A half step squared is three times the rounding variance. Budget
+    // that for each of the three colors before splitting the ramp.
+    let second_paint = 4. * AXIS_ERROR + 9. * mean_variance;
     let mut evidence = [[false; 2]; 256];
     let w = image.width;
     let pixels = image.bgra.as_chunks::<4>().0;
@@ -249,13 +253,13 @@ fn main_axis(image: &OwnedImage, hist: &[usize], sum: &[Color]) -> Option<[Color
         }
         let seen = &mut evidence[k as usize];
         seen[0] |= error <= AXIS_ERROR;
-        seen[1] |= error > 4. * AXIS_ERROR;
+        seen[1] |= error > second_paint;
         seen[0] && seen[1]
     });
     fork.then_some([at(low), at(high)])
 }
 
-fn palettes(image: &OwnedImage) -> Option<Vec<Vec<Color>>> {
+fn palettes(image: &OwnedImage, mean_variance: f64) -> Option<Vec<Vec<Color>>> {
     let mut hist = vec![0; BINS.pow(3)];
     let mut sum = vec![[0.; 3]; hist.len()];
     for px in image.bgra.as_chunks::<4>().0 {
@@ -268,7 +272,7 @@ fn palettes(image: &OwnedImage) -> Option<Vec<Vec<Color>>> {
             sum[bin][i] += f64::from(px[i]);
         }
     }
-    let axis = main_axis(image, &hist, &sum);
+    let axis = main_axis(image, &hist, &sum, mean_variance);
     drop(sum);
     let direct = |p| axis.is_some_and(|[a, b]| project(p, a, b).0 <= AXIS_ERROR);
     let mut line = Vec::new();
@@ -330,8 +334,8 @@ impl Sample {
     }
 }
 
-pub(super) fn separate(image: &OwnedImage) -> Option<Vec<Field>> {
-    let colors = palettes(image)?;
+pub(super) fn separate(image: &OwnedImage, mean_variance: f64) -> Option<Vec<Field>> {
+    let colors = palettes(image, mean_variance)?;
     let (w, h) = (image.width, image.height);
     // Fit each distinct RGB triplet once and store its index per pixel.
     let mut lookup = HashMap::new();
@@ -459,7 +463,7 @@ mod tests {
             let a = (x + y) as u8;
             [a, 20 + a, 125 + a]
         });
-        let fields = separate(&src).unwrap();
+        let fields = separate(&src, 0.).unwrap();
         assert_eq!(fields.len(), 1);
         assert!(fields[0].palette.len() > 1);
     }
@@ -475,7 +479,7 @@ mod tests {
                 _ => b,
             }
         });
-        let fields = separate(&src).unwrap();
+        let fields = separate(&src, 0.).unwrap();
         assert_eq!(fields.len(), 2);
         for y in 1..47 {
             let i = y * 48 + 20;
@@ -486,7 +490,7 @@ mod tests {
     }
     #[test]
     fn a_uniform_layer_has_no_tone_variation_to_explain() {
-        assert!(separate(&picture(12, |_, _| [9, 15, 222])).is_none());
+        assert!(separate(&picture(12, |_, _| [9, 15, 222]), 0.).is_none());
     }
 
     #[test]
@@ -527,7 +531,7 @@ mod tests {
                         }
                     }
                 });
-                assert_eq!(separate(&src).is_some(), !coat, "width {width}, extra dye {coat}");
+                assert_eq!(separate(&src, 0.).is_some(), !coat, "width {width}, extra dye {coat}");
             }
         }
     }
@@ -538,10 +542,10 @@ mod tests {
             [v, v, v - x.saturating_sub(32) as u8 / 16]
         };
         let mut src = picture(160, |x, _| ramp(x));
-        assert_eq!(separate(&src).unwrap().len(), 1);
+        assert_eq!(separate(&src, 0.).unwrap().len(), 1);
         // An isolated pixel cannot establish a second progression either.
         src.bgra[0..3].copy_from_slice(&[50, 80, 110]);
-        assert_eq!(separate(&src).unwrap().len(), 1);
+        assert_eq!(separate(&src, 0.).unwrap().len(), 1);
     }
 
     #[test]
@@ -550,9 +554,24 @@ mod tests {
             let v = 64 + x as u8;
             if y < 48 { [v; 3] } else { [v, v, v - x as u8 / 2] }
         });
-        let fields = separate(&src).unwrap();
+        let fields = separate(&src, 0.).unwrap();
         assert_eq!(fields.len(), 2);
         let coverage = &fields[1].coverage;
         assert_ne!(coverage[80] > 0.5, coverage[80 + 64 * 96] > 0.5);
+    }
+
+    #[test]
+    fn hue_that_wavers_with_jpeg_rounding_is_one_paint() {
+        // A gray ramp with more blue in every fourth block, as rounded chroma leaves it.
+        let paints = |tint: u8, mean_variance: f64| {
+            let ramp = picture(96, |x, y| {
+                let v = 64 + x as u8;
+                [if x / 8 % 2 + y / 8 % 2 == 0 { v + tint } else { v }, v, v]
+            });
+            palettes(&ramp, mean_variance).unwrap().len()
+        };
+        assert_eq!(paints(8, 0.), 2, "exact bytes show a second paint");
+        assert_eq!(paints(8, 4.), 1, "rounding explains the difference");
+        assert_eq!(paints(24, 4.), 2, "a tint far above the rounding is real");
     }
 }

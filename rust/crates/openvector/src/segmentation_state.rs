@@ -2,12 +2,14 @@
 use std::sync::LazyLock;
 use serde_json::Value;
 use crate::region_data::Raster;
-use crate::segmentation::{ProgressUpdate,segment_with_moments};
+use crate::segmentation::{ProgressUpdate,segment_regions};
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
 pub(crate) enum PaintSelection {
     #[default]
     Configured,
+    /// Automatic colors on a JPEG that flat inks may explain. Uses the fixed
+    /// palette, or one recovered from the JPEG when colors are unrestricted.
     JpegPlateaus,
     Local,
 }
@@ -37,12 +39,14 @@ impl SegmentationState {
         let state=&mut self.state;
         let mut checkpoint=|phase:i32,substep:i32,counter:i32,updated:ProgressUpdate<'_>|->Result<(),String>{
             if let Some(v)=updated.indices{state.indices=Some(v.to_vec());}if let Some(v)=updated.palette{state.palette=v.to_vec();}if let Some(v)=updated.counts{state.counts=v.to_vec();}if let Some(v)=updated.color_indices{state.color_indices=v.to_vec();}
-            // Waiting for the other JPEG partition repeats the last event.
-            // Poll the observer without cloning the same snapshot on every row.
+            // Both JPEG partitioning and shading fits poll the observer
+            // between updates without cloning the same snapshot again.
             if let Some(event) = previous
                 && (event.phase, event.substep, event.counter) == (phase, substep, counter)
             {
-                return if jpeg_partition.is_some() { on_progress(event, state, false) } else { Ok(()) };
+                return if jpeg_partition.is_some() {
+                    on_progress(event, state, false)
+                } else { Ok(()) };
             }
             let key=format!("{phase}:{substep}");let range=ranges[&key].as_array().ok_or_else(||format!("Unrecovered segmentation progress range: {profile}/{key}."))?;
             let (start,end,lower,upper)=(range[0].as_f64().unwrap(),range[1].as_f64().unwrap(),range[2].as_f64().unwrap(),range[3].as_f64().unwrap());
@@ -53,7 +57,7 @@ impl SegmentationState {
         };
         checkpoint(2,-1,0,ProgressUpdate::default())?;
         match selection {
-            PaintSelection::Configured | PaintSelection::JpegPlateaus => segment_with_moments(raster,raster,parameters,palette,Some(&mut checkpoint))?,
+            PaintSelection::Configured | PaintSelection::JpegPlateaus => segment_regions(raster,raster,parameters,palette,selection,Some(&mut checkpoint))?,
             PaintSelection::Local => crate::segmentation::segment_local(raster,parameters,palette,jpeg_partition,Some(&mut checkpoint))?,
         };
         Ok(&self.state)
@@ -64,7 +68,7 @@ impl SegmentationState {
 #[test]
 fn jpeg_wait_checkpoint_reaches_the_document_observer() {
     let raster = Raster { width: 1, height: 2, bgra: &[255; 8] };
-    let proposal = crate::jpeg_partition::PartitionProposal {
+    let proposal = crate::jpeg_partition::PartitionProposal::Plateaus {
         pixels: raster.bgra.to_vec(), block_span: 8,
     };
     let mut parameters = crate::settings::resolve_parameters(&serde_json::json!({
@@ -85,4 +89,20 @@ fn jpeg_wait_checkpoint_reaches_the_document_observer() {
         });
     assert_eq!(result.unwrap_err(), "cancel");
     assert_eq!(counters, [0, 13, 13]);
+}
+
+#[test]
+fn jpeg_shading_can_be_cancelled_before_the_next_snapshot() {
+    let raster = Raster { width: 8, height: 8, bgra: &[255; 8 * 8 * 4] };
+    let noise = crate::jpeg_partition::BlockNoise::uniform(8, 8, 1., 1., 1.);
+    let proposal = crate::jpeg_partition::PartitionProposal::Shading(noise);
+    let mut parameters = crate::settings::resolve_parameters(&serde_json::json!({
+        "stage": "segmentation", "mode": "basic", "category": "photograph", "quality": "low"
+    })).unwrap();
+    let mut owner = SegmentationState::new(None, 8, 8, None);
+    let result = owner.run_with_paints(raster, &mut parameters, None, PaintSelection::Local,
+        Some(&proposal), &mut |_, _, changed| {
+            if changed { Ok(()) } else { Err("cancel".into()) }
+        });
+    assert_eq!(result.unwrap_err(), "cancel");
 }

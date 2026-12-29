@@ -13,6 +13,8 @@ const LINE: usize = usize::MAX;
 mod source_split;
 #[path = "curve_source_model.rs"]
 mod source_model;
+#[path = "curve-continuity.rs"]
+mod continuity;
 #[derive(Clone, Copy)]
 struct Edge {
     jump: Color,
@@ -176,12 +178,9 @@ impl Rows {
     }
 }
 
-fn pieces(
-    g: &FittedGeometry,
-    field: &PaintField<'_>,
-    height: usize,
-    cancel: &AtomicBool,
-) -> Option<(Rows, Vec<Edge>)> {
+/// Each line or shared cubic in its forward orientation, exactly once.
+/// Even an invisible seam needs to follow its ends when an outline moves.
+fn boundaries(g: &FittedGeometry, field: &PaintField<'_>) -> Vec<Edge> {
     let mut edges = vec![];
     let mut slots = cubic_slots(g);
     let mut lines = HashSet::new();
@@ -190,9 +189,6 @@ fn pieces(
             let j = e[2];
             let other = if j < 0 { [0.; 4] } else { field.colors[j as usize] };
             let mut jump: Color = std::array::from_fn(|k| field.colors[i][k] - other[k]);
-            if jump == [0.; 4] && !field.has(i as i32) && !field.has(j as i32) {
-                continue;
-            }
             if e[1] == 0 {
                 let (a, b) = (e[3] as usize, e[4] as usize);
                 if !lines.insert((a.min(b), a.max(b))) {
@@ -219,6 +215,17 @@ fn pieces(
             }
         }
     }
+    edges
+}
+
+fn pieces(
+    g: &FittedGeometry,
+    field: &PaintField<'_>,
+    height: usize,
+    cancel: &AtomicBool,
+) -> Option<(Rows, Vec<Edge>)> {
+    let mut edges = boundaries(g, field);
+    edges.retain(|e| e.jump != [0.; 4] || e.faces.iter().any(|&i| field.has(i)));
     let size = edges.len().div_ceil(shares()).max(1);
     let parts = in_order(edges.len().div_ceil(size), |part| {
         let mut rows = vec![Vec::new(); height];
@@ -357,13 +364,24 @@ pub(super) fn quantize_coordinates(g: &mut FittedGeometry, cancel: &AtomicBool) 
     crate::curve_topology::restrict_coordinates(&original, g, cancel)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum JpegFit<'a> {
+    Flat(Option<&'a crate::jpeg_input::shading::Evidence>),
+    Shaded(&'a crate::jpeg_input::shading::Evidence),
+}
+
+pub(super) struct SourceHints<'a> {
+    pub labels: Option<&'a [i32]>,
+    pub jpeg: Option<JpegFit<'a>>,
+}
+
 pub(super) fn refine(
     g: &mut FittedGeometry,
     source: &OwnedImage,
     straight: &[[u8; 4]],
     paints: &RegionPaints,
     reference: &[f32],
-    source_labels: Option<&[i32]>,
+    hints: SourceHints<'_>,
     cancel: &AtomicBool,
 ) -> Option<()> {
     let mut original = g.cubics.iter().map(|c| c.points).collect::<Vec<_>>();
@@ -384,7 +402,7 @@ pub(super) fn refine(
     crate::curve_topology::repair_crossings(g, reference, cancel)?;
     let field = PaintField { colors: &colors, paints };
     let mut baseline = g.clone();
-    if let Some(labels) = source_labels {
+    if let Some(labels) = hints.labels {
         let (subdivided, proposals) = source_model::proposals(g, source, labels, &field, reference, cancel)?;
         if !proposals.is_empty() {
             source_split::publish_splits(&mut baseline, &subdivided)?;
@@ -396,10 +414,34 @@ pub(super) fn refine(
     // renderer's edge errors, so the fit that keeps the other knots smooth starts over.
     let start = g.clone();
     let opening = fit_coordinates(g, source, &field, None, cancel)?;
-    let smooth = smooth_joins(g, source)?;
+    let flat = matches!(hints.jpeg, Some(JpegFit::Flat(_)));
+    let smooth = smooth_joins(g, source, flat)?;
     if !smooth.is_empty() {
         *g = start;
         fit_coordinates(g, source, &field, Some((&smooth, opening)), cancel)?;
+    }
+    if let Some(JpegFit::Shaded(jpeg) | JpegFit::Flat(Some(jpeg))) = hints.jpeg {
+        let mut held = vec![false; g.nodes.len()];
+        // A tangent spanning several marks would join them into one stroke.
+        // Leave those edges at the positions measured by the coverage fit.
+        let printed = |i: usize| {
+            let p = &g.nodes[i];
+            jpeg.alternating_near(p.x as usize, p.y as usize, continuity::ARM as usize)
+        };
+        let mut pieces = Vec::new();
+        for edge in boundaries(g, &field) {
+            if edge.faces.iter().any(|&f| f < 0) || flat && edge.curve == LINE || edge.ends.into_iter().any(printed) {
+                for n in edge.ends { held[n] = true; }
+            } else {
+                let [b, green, r, _] = edge.jump.map(f64::from);
+                pieces.push(continuity::Piece {
+                    curve: (edge.curve != LINE).then_some(edge.curve),
+                    ends: edge.ends,
+                    contrast: jpeg.edge_contrast([r, green, b]),
+                });
+            }
+        }
+        continuity::follow(g, &mut baseline, &pieces, &|n| held[n], flat, cancel)?;
     }
     crate::curve_topology::damp_coordinates(&baseline, g, MIN_COORDINATE_MOVE, cancel)?;
     crate::curve_topology::repair_crossings(g, reference, cancel)?;
@@ -784,19 +826,22 @@ const SHALLOW_CORNER: f64 = 0.3;
 
 const CORNER_STEPS: usize = 16;
 
-/// Points at even distances along a curve, over the reach of a corner or up to its end.
-fn walk(p: &[f64; 8]) -> Vec<Point> {
+/// Points at even distances along a curve, up to the requested reach or the curve's end.
+fn walk(p: &[f64; 8], reach: f64) -> Vec<Point> {
     let mut points = Vec::with_capacity(CORNER_STEPS);
     let (mut last, mut length) = ([p[0], p[1]], 0.);
     for i in 1..=128 {
         let at = sample(p, f64::from(i) / 128.);
         let part = vector_length(at[0] - last[0], at[1] - last[1]);
-        while points.len() < CORNER_STEPS && part > 0. {
-            let left = (points.len() + 1) as f64 * CORNER_REACH / CORNER_STEPS as f64 - length;
-            if left > part {
+        for step in points.len() + 1..=CORNER_STEPS {
+            let left = step as f64 * reach / CORNER_STEPS as f64 - length;
+            if part == 0. || left > part {
                 break;
             }
             points.push([0, 1].map(|k| last[k] + (at[k] - last[k]) * left / part));
+        }
+        if points.len() == CORNER_STEPS {
+            break;
         }
         length += part;
         last = at;
@@ -804,7 +849,7 @@ fn walk(p: &[f64; 8]) -> Vec<Point> {
     points
 }
 
-/// Angle of the corner between two curves that start at the same point. The handles cannot tell:
+/// Angle between two curves sampled over `CORNER_REACH` from the same point. The handles cannot tell:
 /// a very short one points anywhere. Halfway between the points at distance `s` along either
 /// curve, a corner moves away from the knot in proportion to `s` and a bend in proportion to
 /// its square, so fit both over the pixels around the knot.
@@ -834,6 +879,35 @@ fn corner_angle(reached: &[Vec<Point>; 2]) -> f64 {
     2. * libm::asin(vector_length(slope[0], slope[1]).min(1.))
 }
 
+/// JPEG noise can give the ends of a smooth outline different tangents.
+/// At a straight-sided corner the midpoint keeps moving away from the knot.
+/// A shallow corner where an arc meets a line can bend back within half a pixel.
+fn flat_ink_continues(knot: Point, curves: &[[f64; 8]; 2], near: &[Vec<Point>; 2]) -> bool {
+    if near.iter().any(|arm| arm.len() < CORNER_STEPS) {
+        return false;
+    }
+    let offset = |i: usize| {
+        let [a, b] = near.each_ref().map(|arm| arm[i]);
+        vector_length(knot[0] - (a[0] + b[0]) * 0.5, knot[1] - (a[1] + b[1]) * 0.5)
+    };
+    if (0..CORNER_STEPS).any(|i| offset(i) > 0.5) {
+        return false;
+    }
+    if offset(CORNER_STEPS - 1) < offset(CORNER_STEPS / 2 - 1) {
+        return true;
+    }
+    // On a long straight side the error can span a whole JPEG block. Require one
+    // line to fit both arms for two blocks each, including the knot itself.
+    let far = curves.each_ref().map(|p| walk(p, 16.));
+    if far.iter().any(|arm| arm.len() < CORNER_STEPS) {
+        return false;
+    }
+    let [[x, y], [u, v]] = far.each_ref().map(|arm| arm[CORNER_STEPS - 1]);
+    let (dx, dy) = (u - x, v - y);
+    let limit = 0.5 * vector_length(dx, dy);
+    limit > 0. && far.iter().flatten().chain([&knot]).all(|[a, b]| ((a - x) * dy - (b - y) * dx).abs() <= limit)
+}
+
 /// A knot, the two curve ends that meet there, each a curve and 0 for its start or 1, and the
 /// direction from the first curve to the second.
 type SmoothKnot = (usize, [[usize; 2]; 2], Point);
@@ -842,7 +916,7 @@ type SmoothKnot = (usize, [[usize; 2]; 2], Point);
 /// List the knots that have no more than a shallow corner. A corner marked before the fit counts
 /// too: the mark is a guess from five points of the outline, and the pixels now show the angle.
 /// Contacts of several regions and ends on the image border stay free.
-fn smooth_joins(g: &FittedGeometry, src: &OwnedImage) -> Option<Vec<SmoothKnot>> {
+fn smooth_joins(g: &FittedGeometry, src: &OwnedImage, flat_jpeg: bool) -> Option<Vec<SmoothKnot>> {
     let ends = cubic_endpoints(g)?;
     let mut met = vec![Vec::new(); g.nodes.len()];
     for (curve, &[a, b]) in ends.iter().enumerate() {
@@ -859,16 +933,21 @@ fn smooth_joins(g: &FittedGeometry, src: &OwnedImage) -> Option<Vec<SmoothKnot>>
         if !matches!(node.kind, 4 | 5) || node.x == 0. || node.y == 0. || node.x == src.width as f64 || node.y == src.height as f64 {
             return None;
         }
-        let reached = [first, second].map(|[curve, end]| {
+        let curves = [first, second].map(|[curve, end]| {
             let p = g.cubics[curve].points;
-            walk(&if end == 0 { p } else { [p[6], p[7], p[4], p[5], p[2], p[3], p[0], p[1]] })
+            if end == 0 { p } else { crate::vector_output::reverse_cubic_points(&p) }
         });
+        let reached = curves.each_ref().map(|p| walk(p, CORNER_REACH));
         let steps = reached[0].len().min(reached[1].len());
         let [from, to] = [reached[0].get(steps.wrapping_sub(1))?, reached[1].get(steps.wrapping_sub(1))?];
         let way = [to[0] - from[0], to[1] - from[1]];
         let length = vector_length(way[0], way[1]);
-        (length > 0. && corner_angle(&reached) <= SHALLOW_CORNER)
-            .then(|| (id, [first, second], way.map(|v| v / length)))
+        if length == 0. {
+            return None;
+        }
+        let smooth = corner_angle(&reached) <= SHALLOW_CORNER
+            || flat_jpeg && flat_ink_continues([node.x, node.y], &curves, &reached);
+        smooth.then(|| (id, [first, second], way.map(|v| v / length)))
     }).collect())
 }
 
@@ -1167,18 +1246,29 @@ mod tests {
     #[test]
     fn a_corner_is_told_from_a_bend() {
         for bend in [-3., 0., 3.] {
-            assert!(corner_angle(&meeting(0., bend, 2.7).map(|p| walk(&p))) < SHALLOW_CORNER, "{bend}");
-            assert!(corner_angle(&meeting(1., bend, 2.7).map(|p| walk(&p))) > SHALLOW_CORNER, "{bend}");
+            assert!(corner_angle(&meeting(0., bend, 2.7).map(|p| walk(&p, CORNER_REACH))) < SHALLOW_CORNER, "{bend}");
+            assert!(corner_angle(&meeting(1., bend, 2.7).map(|p| walk(&p, CORNER_REACH))) > SHALLOW_CORNER, "{bend}");
         }
         // A short handle that points aside makes no corner.
         let mut curves = meeting(0., 1., 0.1);
         curves[0][3] = 0.2;
-        assert!(corner_angle(&curves.map(|p| walk(&p))) < SHALLOW_CORNER);
+        assert!(corner_angle(&curves.map(|p| walk(&p, CORNER_REACH))) < SHALLOW_CORNER);
+    }
+
+    #[test]
+    fn a_straight_side_must_continue_beyond_the_local_kink() {
+        for (height, straight) in [(0., true), (2., false)] {
+            let curves = [-1., 1.].map(|s| [0., 0., 4. * s, 1., 12. * s, 0., 18. * s, height]);
+            let near = curves.each_ref().map(|p| walk(p, CORNER_REACH));
+            assert!(corner_angle(&near) > SHALLOW_CORNER);
+            assert_eq!(flat_ink_continues([0.; 2], &curves, &near), straight);
+        }
     }
 
     #[test]
     fn a_marked_corner_stays_only_if_the_curves_turn_there() {
-        for (corner, joined) in [(0.15, 1), (1., 0)] {
+        // At 0.35 radians the midpoint stays within half a pixel but still moves away.
+        for (corner, joined) in [(0.15, 1), (0.35, 0), (0.4, 0), (0.5, 0), (1., 0)] {
             let [before, after] = meeting(corner, 1., 2.7).map(|p| p.map(|v| v + 16.));
             let backwards = [6, 7, 4, 5, 2, 3, 0, 1].map(|k| before[k]);
             let g = FittedGeometry {
@@ -1199,7 +1289,9 @@ mod tests {
                 }],
             };
             let image = OwnedImage { bgra: vec![0; 4 * 32 * 32], width: 32, height: 32 };
-            assert_eq!(smooth_joins(&g, &image).unwrap().len(), joined, "{corner}");
+            for flat_jpeg in [false, true] {
+                assert_eq!(smooth_joins(&g, &image, flat_jpeg).unwrap().len(), joined, "{corner}, flat JPEG {flat_jpeg}");
+            }
         }
     }
 
@@ -1319,7 +1411,7 @@ mod material_area_tests {
         let colors = [[140., 120., 100., 255.]; 2];
         let paints = RegionPaints::from([(0, RegionPaint {
             geometry: GradientGeometry::Linear { ends: [[0.5, 0.],[2.5, 0.]] },
-            colors: [[20,40,60],[100,120,140]], middle: None,
+            colors: [[20,40,60],[100,120,140]], middle: vec![],
         })]);
         let field = PaintField { colors: &colors, paints: &paints };
         let row: [u8; 12] = [60,40,20,255,130,110,90,255,140,120,100,255];

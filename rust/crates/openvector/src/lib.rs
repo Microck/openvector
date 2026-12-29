@@ -55,6 +55,8 @@ pub mod region_data;
 pub mod saved_profiles;
 mod region_tree;
 mod scene_paints;
+#[path = "smooth-surface.rs"]
+mod smooth_surface;
 pub mod segmentation;
 pub mod segmentation_editor;
 pub mod segmentation_state;

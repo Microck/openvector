@@ -254,20 +254,14 @@ fn unit(a: Pt) -> Pt {
     if l == 0. { a } else { [a[0] / l, a[1] / l] }
 }
 
-// Match the filled area's centroid and second moments. A single affine
-// orbit has no seam or preferred start. Require one turn in order and a
-// measured radial discrepancy within the same grid unit as the cubic fit.
-fn orbit(p: &[Pt], data: &[f64], w: usize) -> Option<Vec<[Pt; 3]>> {
+/// Fit an ellipse by area moments. Require one turn in order about its center.
+/// Map the unit circle by [a, 0] and [b, c] as the two rows of the transform.
+pub(crate) fn ellipse(p: &[Pt]) -> Option<(Pt, [f64; 3])> {
     let pairs = || p.iter().copied().zip(p.iter().copied().cycle().skip(1));
     let mut twice = 0.;
     let mut center = [0.; 2];
     let mut moment = [0.; 3];
     for (a, b) in pairs() {
-        // A center-only sample is free to move within its cell. It must
-        // not supply a subpixel area moment just because it was smoothed.
-        if binary(data, w, a[0] as usize, a[1] as usize) {
-            return None;
-        }
         let a = sub(a, p[0]);
         let b = sub(b, p[0]);
         let z = cross(a, b);
@@ -295,16 +289,32 @@ fn orbit(p: &[Pt], data: &[f64], w: usize) -> Option<Vec<[Pt; 3]>> {
     if !a.is_finite() || !c.is_finite() || a == 0. || c == 0. {
         return None;
     }
-    let mut cost = 0.;
-    let budget = p.len() as f64 / (PATH_UNITS * PATH_UNITS);
     let mut turns = 0;
     for (start, end) in pairs() {
         let u = sub(start, origin);
         let v = sub(end, origin);
-        if cross(u, v) * twice <= 0. {
+        if cross(u, v) * c <= 0. {
             return None;
         }
         turns += usize::from(u[1] <= 0. && v[1] > 0.);
+    }
+    (turns == 1).then_some((origin, [a, b, c]))
+}
+
+// One turn in order with radial error within the same grid unit as the cubic fit.
+fn orbit(p: &[Pt], data: &[f64], w: usize) -> Option<Vec<[Pt; 3]>> {
+    for &a in p {
+        // A center-only sample is free to move within its cell. It must
+        // not supply a subpixel area moment just because it was smoothed.
+        if binary(data, w, a[0] as usize, a[1] as usize) {
+            return None;
+        }
+    }
+    let (origin, [a, b, c]) = ellipse(p)?;
+    let mut cost = 0.;
+    let budget = p.len() as f64 / (PATH_UNITS * PATH_UNITS);
+    for &start in p {
+        let u = sub(start, origin);
         let t = u[0] / a;
         let r = libm::hypot(t, (u[1] - b * t) / c);
         let shift = dot(u, u) * (1. - 1. / r).powi(2);
@@ -312,9 +322,6 @@ fn orbit(p: &[Pt], data: &[f64], w: usize) -> Option<Vec<[Pt; 3]>> {
         if shift > 0.25 || cost > budget {
             return None;
         }
-    }
-    if turns != 1 {
-        return None;
     }
     let scale = (a * a + b * b + c * c).sqrt();
     let mut n = 4;

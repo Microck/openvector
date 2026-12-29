@@ -288,6 +288,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
     let advanced = input["advanced"].as_bool().unwrap_or(false);
     let mut selected_count = input_count(&input, *committed_count);
     let mut palette_ready = false;
+    let mut new_palette = !input["paletteEncoding"].is_null();
     // Smoothing operates on the committed segmentation, even when its cache
     // key is stale. Running segmentation here silently discards native edits.
     // Basic mode 0 selects the two-color candidate, not a retained fixed palette.
@@ -300,6 +301,9 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
         input["lower"] = json!(count); input["upper"] = json!(upper);
         let result = document.run_task("palette", &input, Some(&mut *observer))?;
         if result.did_work && result.state.status == 2 { return Err(CANCEL_TASK.into()); }
+        // Basic asks for the two-color palette again on Next. Reading it from
+        // the cache leaves the committed regions and their edits intact.
+        new_palette = result.did_work;
         *committed_count = selected_count;
         if !advanced { for candidate in 3..=upper { if document.state().scores[candidate] < document.state().scores[count] { count = candidate; } } }
         let palette = document.state().palettes.get(count).filter(|palette| !palette.is_empty()).ok_or("Color analysis did not produce the selected palette.")?;
@@ -315,7 +319,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
     if stage != "palette" {
         // Continuing a fit consumes the committed region map, including its local
         // paints. An explicit segmentation request still applies the chosen palette.
-        let reuse_regions = input["paletteEncoding"].is_null()
+        let reuse_regions = !new_palette
             && document.state().stage_keys.segmentation == openvector::document_controls::document_segmentation_key(&settings);
         let stages: &[&str] = match stage {
             "segmentation" => &["segmentation"],
@@ -476,6 +480,31 @@ fn bitmap_export(document: &mut ImageDocument, path: &Path, format: &str, scale:
     })();
     if result.is_err() { if let Err(error) = std::fs::remove_file(&temporary) { return Err(format!("{}; cannot remove temporary bitmap: {error}", result.unwrap_err())); } }
     result
+}
+
+#[test]
+fn returning_to_two_colors_keeps_applied_edits() {
+    let pixels = image::RgbImage::from_fn(128, 96, |x, y| {
+        image::Rgb([if (16..112).contains(&x) && (16..80).contains(&y) { 32 } else { 224 }; 3])
+    });
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 36).encode_image(&pixels).unwrap();
+    let mut document = openvector::palette::CoreSession::default().create_document();
+    document.set_decoded_source(&decode_image(&jpeg).unwrap(), 0.).unwrap();
+    let auto = document.run_automatic(&json!({"extension":".jpeg"})).unwrap();
+    assert_eq!(auto.settings.palette_mode, 0);
+    let input = Value::Object(auto.settings.to_json());
+    document.begin_editing_for_output().unwrap();
+    document.edit(&json!({
+        "tool": "pencil", "from": [46, 41], "to": [62, 41], "color": [1, 0, 0, 1], "commit": true
+    })).unwrap();
+    document.finish_editing(&input, None).unwrap();
+    assert!(document.has_applied_edits());
+    let edited = document.export_svg(&Default::default()).unwrap();
+
+    process(&mut document, "fitting", input, &mut 2, &mut None, &mut |_, _| Ok(())).unwrap();
+    assert!(document.has_applied_edits());
+    assert_eq!(document.export_svg(&Default::default()).unwrap(), edited);
 }
 
 #[cfg(test)]

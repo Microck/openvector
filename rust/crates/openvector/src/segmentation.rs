@@ -1,5 +1,6 @@
 //! Native region initialization, optimization and anti-alias dispatch.
 use crate::region_data::{Raster, RegionStatistic, rebuild_connected_regions, repair_diagonal_map, palette_from_byte_colors};
+use crate::segmentation_state::PaintSelection;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -265,6 +266,104 @@ fn quantized_plateau_regions(raster: Raster<'_>, labels: &[i32], block_span: usi
 mod plateau_choice_tests {
     use super::*;
 
+    #[test]
+    fn a_mixed_edge_and_a_thin_border_can_have_the_same_middle_row() {
+        let gray = |value| [value, value, value, 255];
+        let inks = [230, 130, 30].map(gray);
+        for gap in [false, true] {
+            for turn in 0..4 {
+                let (width, height) = if turn % 2 == 0 { (16, 5) } else { (5, 16) };
+                let at = |x: usize, y: usize| {
+                    let row = if turn < 2 { y } else { 4 - y };
+                    if turn % 2 == 0 { row * width + x } else { x * width + row }
+                };
+                let mut labels = [0; 80];
+                let mut pixels = [inks[0]; 80];
+                for x in 0..16 {
+                    let narrow = (4..12).contains(&x);
+                    for (y, ink) in [0, 1, if narrow { 2 } else { 1 }, if narrow { 2 } else { 1 }, 2].into_iter().enumerate() {
+                        let p = at(x, y);
+                        labels[p] = ink;
+                        pixels[p] = inks[ink as usize];
+                    }
+                    // At half coverage, paper and fill give 130 and paper and
+                    // border give 180. A solid border also gives 130.
+                    if gap && !narrow { pixels[at(x, 1)] = gray(180); }
+                }
+                let raster = Raster { width, height, bgra: pixels.as_flattened() };
+                correct_mixed_edges(raster, &inks, &mut labels);
+                for x in 0..16 {
+                    assert_eq!(labels[at(x, 1)] == 1, !gap || !(4..12).contains(&x), "gap {gap}, turn {turn}, x {x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_ink_run_stops_a_long_mixed_edge_from_erasing_it() {
+        let inks = [230, 130, 30].map(|value| [value, value, value, 255]);
+        let mut labels = [0; 24 * 4];
+        let mut pixels = [inks[0]; 24 * 4];
+        for x in 0..24 {
+            let stripe = !(4..20).contains(&x);
+            let line = (4..8).contains(&x);
+            let levels = if stripe { [230, 180, 130, 130] } else if line { [230, 180, 80, 30] } else { [230, 130, 30, 30] };
+            for (y, v) in levels.into_iter().enumerate() {
+                let p = y * 24 + x;
+                pixels[p] = [v, v, v, 255];
+                labels[p] = if y == 0 { 0 } else if stripe || y == 1 { 1 } else { 2 };
+            }
+        }
+        let raster = Raster { width: 24, height: 4, bgra: pixels.as_flattened() };
+        correct_mixed_edges(raster, &inks, &mut labels);
+        assert_eq!(&labels[28..32], &[1; 4]);
+    }
+
+    #[test]
+    fn a_reversed_pair_needs_one_continuous_color_transition() {
+        let inks = [[0, 100, 100, 255], [200, 100, 100, 255]];
+        let trace = |samples: [u8; 4]| {
+            let pixels = samples.map(|v| [v, 100, 100, 255]);
+            let mut labels = [0, 1, 0, 1];
+            correct_mixed_edges(Raster { width: 4, height: 1, bgra: pixels.as_flattened() }, &inks, &mut labels);
+            labels
+        };
+        assert_eq!(trace([0, 40, 110, 200]), [0, 0, 1, 1]);
+        assert_eq!(trace([0, 40, 90, 200]), [0, 0, 0, 1]);
+        assert_eq!(trace([0, 160, 40, 200]), [0, 1, 0, 1]);
+        assert_eq!(trace([60, 40, 110, 200]), [0, 1, 0, 1]);
+        assert_eq!(trace([200, 140, 80, 0]), [0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn a_real_line_can_continue_where_a_blurred_edge_ends() {
+        let inks = [[0, 0, 0, 255], [200, 0, 0, 255]];
+        // All rows have the same two middle labels. Only the last row
+        // has a real line where the measured colors reverse too.
+        let pixels = [0, 60, 140, 200, 0, 60, 140, 200, 0, 60, 140, 200, 0, 180, 20, 0]
+            .map(|v| [v, 0, 0, 255]);
+        let mut labels = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0];
+        let r = Raster { width: 4, height: 4, bgra: pixels.as_flattened() };
+        correct_mixed_edges(r, &inks, &mut labels);
+        assert_eq!(labels, [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn a_reversed_edge_is_corrected_across_its_full_width() {
+        let inks = [[0, 0, 0, 255], [200, 0, 0, 255], [0, 200, 0, 255]];
+        let pixels = [0, 5, 65, 75, 135, 125, 200, 195].map(|v| [v, 0, 0, 255]);
+        let raster = Raster { width: 2, height: 4, bgra: pixels.as_flattened() };
+        // Only the left column crosses three times. Fixing it alone
+        // leaves an isolated fleck on the right where the strip widens.
+        let mut labels = [0, 1, 1, 1, 0, 0, 1, 1];
+        correct_mixed_edges(raster, &inks, &mut labels);
+        assert_eq!(labels, [0, 0, 0, 0, 1, 1, 1, 1]);
+        let junction = [0, 2, 1, 1, 0, 0, 1, 1];
+        let mut labels = junction;
+        correct_mixed_edges(raster, &inks, &mut labels);
+        assert_eq!(labels, junction);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn cancellation_after_proposal_reaches_caller() {
@@ -330,6 +429,34 @@ fn partition_pair(
     })
 }
 
+fn plateau_partition(
+    raster: Raster<'_>,
+    pixels: &[u8],
+    block_span: usize,
+    progress: &mut impl FnMut(usize, usize) -> Result<(), String>,
+) -> Result<Vec<i32>, String> {
+    let proposal = Raster { bgra: pixels, ..raster };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (proposed, speculative) = partition_pair(raster, proposal, progress)?;
+    #[cfg(target_arch = "wasm32")]
+    let proposed = crate::region_tree::partition(proposal, progress)?;
+    let accepted = quantized_plateau_regions(raster, &proposed, block_span);
+    if accepted.iter().all(|&value| value) {
+        return Ok(proposed);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let original = speculative?;
+    #[cfg(target_arch = "wasm32")]
+    let original = crate::region_tree::partition(raster, progress)?;
+    if !proposed.iter().any(|&id| accepted[id as usize]) {
+        return Ok(original);
+    }
+    let offset = original.iter().copied().max().unwrap_or(0) + 1;
+    Ok(original.iter().zip(&proposed).map(|(&old, &new)| {
+        if accepted[new as usize] { offset + new } else { old }
+    }).collect())
+}
+
 pub(crate) fn segment_local(
     raster: Raster<'_>,
     parameters: &Value,
@@ -340,60 +467,174 @@ pub(crate) fn segment_local(
     crate::region_data::read_raster_input(raster.width as i64, raster.height as i64, raster.bgra)
         .map_err(|err| err.0)?;
     let settings = settings(parameters)?;
-    let partition_raster = Raster {
-        width: raster.width, height: raster.height,
-        bgra: jpeg_partition.map_or(raster.bgra, |proposal| proposal.pixels.as_slice()),
-    };
+    use crate::jpeg_partition::PartitionProposal;
+    let mut last = 0;
     let mut partition_progress = |i,total| {
-        publish(&mut sink,3,1,counter(i,total),ProgressUpdate::default())
+        last = counter(i,total);
+        publish(&mut sink,3,1,last,ProgressUpdate::default())
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let (proposed, mut speculative) = match jpeg_partition {
-        Some(_) => {
-            let (proposed, original) = partition_pair(raster, partition_raster, &mut partition_progress)?;
-            (proposed, Some(original))
+    let mut labels = match jpeg_partition {
+        Some(PartitionProposal::Plateaus { pixels, block_span }) => {
+            plateau_partition(raster, pixels, *block_span, &mut partition_progress)?
         }
-        None => (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None),
-    };
-    #[cfg(target_arch = "wasm32")]
-    let (proposed, mut speculative) = (crate::region_tree::partition(partition_raster, &mut partition_progress)?, None::<Result<Vec<i32>, String>>);
-    let mut labels = if let Some(proposal) = jpeg_partition {
-        let accepted = quantized_plateau_regions(raster, &proposed, proposal.block_span);
-        let has_accepted_pixels = proposed.iter().any(|&id| accepted[id as usize]);
-        if accepted.iter().all(|&value| value) {
-            proposed
-        } else {
-            let original = match speculative.take() {
-                Some(original) => original?,
-                None => crate::region_tree::partition(raster, &mut partition_progress)?,
-            };
-            if !has_accepted_pixels {
-                original
-            } else {
-                let offset = original.iter().copied().max().unwrap_or(0) + 1;
-                original.iter().zip(&proposed).map(|(&old, &new)| {
-                    if accepted[new as usize] { offset + new } else { old }
-                }).collect()
-            }
+        Some(PartitionProposal::Shading(noise)) => {
+            crate::region_tree::partition_with_noise(raster, Some(noise), &mut partition_progress)?
         }
-    } else {
-        proposed
+        None => crate::region_tree::partition(raster, &mut partition_progress)?,
     };
     let lines = crate::scene_paints::remove_mixtures(raster, &mut labels);
-    let (colors, mut labels) = crate::scene_paints::fit(raster, &labels, &lines, suggestions);
+    let noise_limit = if let Some(PartitionProposal::Shading(noise)) = jpeg_partition {
+        crate::scene_paints::jpeg_edges::resolve(raster, &mut labels, noise, |i| lines.contains_key(&i), || {
+            publish(&mut sink,3,1,last,ProgressUpdate::default())
+        })?;
+        Some(noise.mean_variance + noise.variance)
+    } else {
+        None
+    };
+    let (colors, mut labels) = crate::scene_paints::fit(raster, &labels, &lines, suggestions, noise_limit);
     crate::scene_paints::join_corners(raster, &mut labels, &colors);
     let regions = RegionOptimizer::owned(raster, labels, settings.final_, 0, Some(colors.clone()));
     finish(regions, colors, settings.final_, &mut sink)
 }
 
-pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,mut sink:Option<&mut ProgressSink<'_>>)->Result<SegmentResult,String>{
+/// A one-pixel stripe can also be the mixed edge of a gap. The wider
+/// stripe on both ends shows how the outer edge was sampled. Use that
+/// profile to predict both a gap and a stripe one pixel wide.
+fn stripe_opening(
+    start: usize, length: usize, at: impl Fn(usize, usize) -> usize,
+    labels: &[i32], inks: &[[u8; 4]], pixels: &[[u8; 4]],
+) -> Option<(usize, i32)> {
+    // Collect one block's worth of reference samples, half from each end.
+    const SIDE: usize = 4;
+    let column = |i| [0, 1, 2, 3].map(|j| labels[at(i, j)]);
+    let [paper, band, fill, _] = column(start);
+    if paper == band || paper == fill || start < SIDE { return None; }
+    let end = (start..length).find(|&i| column(i) != [paper, band, fill, fill])?;
+    if end - start < SIDE || end + SIDE > length { return None; }
+    let sides = (start - SIDE..start).chain(end..end + SIDE);
+    let mut wide = 0;
+    for i in sides.clone() {
+        let [a, b, c, d] = column(i);
+        if [a, b, c] != [paper, band, band] { return None; }
+        wide += usize::from(d == band);
+    }
+    if wide <= SIDE { return None; }
+
+    let [outer, ink, inner] = [paper, band, fill].map(|i| inks[i as usize].map(f64::from));
+    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f64>();
+    let edge = [0, 1, 2].map(|k| ink[k] - outer[k]);
+    let rest = [0, 1, 2].map(|k| inner[k] - ink[k]);
+    if dot(edge, rest) <= 0. { return None; }
+
+    let coverage = [0, 1, 2].map(|j| {
+        let reference = [0, 1, 2].map(|k| {
+            sides.clone().map(|i| f64::from(pixels[at(i, j)][k])).sum::<f64>() / (2 * SIDE) as f64 - outer[k]
+        });
+        (dot(reference, edge) / dot(edge, edge)).clamp(0., 1.)
+    });
+    let mut closer = 0.;
+    let mut gain = [0.; SIDE];
+    for i in start..end {
+        let mut previous = 0.;
+        let mut score = 0.;
+        for (j, current) in coverage.into_iter().enumerate() {
+            let pixel = pixels[at(i, j)];
+            for k in 0..3 {
+                // A one-pixel stroke delays the transition from ink to fill by one row.
+                let value = f64::from(pixel[k]);
+                let delta = value - outer[k] - current * edge[k];
+                score += (delta - previous * rest[k]).powi(2) - (delta - current * rest[k]).powi(2);
+                if j == 1 { closer += (value - outer[k]).powi(2) - (value - inner[k]).powi(2); }
+            }
+            previous = current;
+        }
+        // A long gap must not outvote a real stroke at one end.
+        gain[i % SIDE] = score;
+        if i + 1 - start >= SIDE && gain.iter().sum::<f64>() <= 0. { return None; }
+    }
+    Some((end, if closer > 0. { fill } else { paper }))
+}
+
+/// Check straight runs where an edge has picked up a third ink or
+/// crosses the same pair of inks three times (A B A B).
+fn correct_mixed_edges(r: Raster<'_>, inks: &[[u8; 4]], labels: &mut [i32]) {
+    let pixels = r.bgra.as_chunks::<4>().0;
+    let mut changes = Vec::new();
+    for (length, depth, along, across) in [(r.width, r.height, 1, r.width), (r.height, r.width, r.width, 1)] {
+        for row in 0..depth.saturating_sub(3) {
+            let at = |i: usize, j: usize| (row + j) * across + i * along;
+            let pair = |i| (labels[at(i, 2)], labels[at(i, 1)]);
+            let mut end = 0;
+            while end < length {
+                let start = end;
+                let (a, b) = pair(start);
+                end += 1;
+                if a == b { continue; }
+                if inks.len() >= 3 && start > 0 {
+                    let (left, right) = pair(start - 1);
+                    if left == right && (left == a || left == b) {
+                        // Read from the unbroken side toward the narrowing stripe.
+                        let cross = |i, j| at(i, if a == left { 3 - j } else { j });
+                        if let Some((stop, label)) = stripe_opening(start, length, cross, labels, inks, pixels) {
+                            changes.extend((start..stop).map(|i| (cross(i, 1), label)));
+                        }
+                    }
+                }
+                // A real line reverses the measured colors as well as the labels.
+                // The difference of squared distances is linear in color.
+                // Its sum has the same sign as the score of the mean color.
+                let score = |i, j| {
+                    let pixel = pixels[at(i, j)];
+                    (0..3).map(|k| {
+                        let p = i64::from(pixel[k]);
+                        let u = i64::from(inks[a as usize][k]);
+                        let v = i64::from(inks[b as usize][k]);
+                        (p - u).pow(2) - (p - v).pow(2)
+                    }).sum::<i64>()
+                };
+                // A long blurred edge must not outvote a real line at its end.
+                let drawn = |i| score(i, 1) > 0 && score(i, 2) < 0;
+                if drawn(start) { continue; }
+                while end < length && pair(end) == (a, b) && !drawn(end) { end += 1; }
+                let run = start..end;
+                let outer = |i| [labels[at(i, 0)], labels[at(i, 3)]];
+                if !run.clone().any(|i| outer(i) == [a, b])
+                    || run.clone().any(|i| outer(i).into_iter().any(|c| c != a && c != b))
+                {
+                    continue;
+                }
+                let [w, x, y, z] = std::array::from_fn(|j| run.clone().map(|i| score(i, j)).sum::<i64>());
+                if w <= x && x < y && y <= z && w < 0 && z > 0 {
+                    let order = [a, if x < 0 { a } else { b }, if y > 0 { b } else { a }, b];
+                    for (j, label) in order.into_iter().enumerate() {
+                        for i in run.clone() {
+                            let p = at(i, j);
+                            if labels[p] != label { changes.push((p, label)); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Both directions must see the same original labels.
+    for (p, label) in changes { labels[p] = label; }
+}
+
+pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value,palette:Option<&[f32]>,sink:Option<&mut ProgressSink<'_>>)->Result<SegmentResult,String>{
+    segment_regions(r, source, parameters, palette, PaintSelection::Configured, sink)
+}
+
+pub(crate) fn segment_regions(
+    r: Raster<'_>, source: Raster<'_>, parameters: &mut Value, palette: Option<&[f32]>,
+    selection: PaintSelection, mut sink: Option<&mut ProgressSink<'_>>,
+) -> Result<SegmentResult, String> {
     crate::region_data::read_raster_input(r.width as i64,r.height as i64,r.bgra).map_err(|e|e.0)?;
     let s=settings(parameters)?;
     if let Some(palette)=palette{validate_palette(palette)?;}
     match parameters["Shared::is_anti_aliased"].as_f64(){Some(0.0)|Some(1.0)=>{},_=>return Err("Shared::is_anti_aliased must be 0 or 1.".into())}
     if s.antialias{
         let mut initial=run_base(r,&s,false,parameters,&mut sink)?.0;
-        let optimized=crate::subpixel::segment_subpixel_state(r,source,&initial.labels(),parameters,palette,&mut sink)?;
+        let optimized=crate::subpixel::segment_with_paints(r,source,&initial.labels(),parameters,palette,selection,&mut sink)?;
         let (colors,mut indices)=crate::subpixel::transfer_subpixel_palette(&optimized,palette);
         if let Some(palette) = palette {
             let entries: Vec<[u8;4]> = palette.as_chunks::<4>().0.iter()
@@ -407,6 +648,9 @@ pub fn segment_with_moments(r:Raster<'_>,source:Raster<'_>,parameters:&mut Value
                         *label = entries.iter().position(|c| c == px).unwrap() as i32;
                     }
                 }
+            } else if selection == PaintSelection::JpegPlateaus {
+                optimized.close_stripe_breaks(r, palette, &mut indices);
+                correct_mixed_edges(r, &entries, &mut indices);
             }
         }
         let optimizer=RegionOptimizer::owned(r,indices,s.final_,s.minimum,Some(colors.clone()));optimizer.publish(&mut sink,4,-2,0,Some(&colors))?;return finish(optimizer,colors,s.final_,&mut sink);

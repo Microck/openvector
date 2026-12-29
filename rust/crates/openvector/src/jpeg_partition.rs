@@ -1,10 +1,103 @@
-//! Fixed L0 partition observations.
+//! JPEG observations for automatic region selection.
 use std::f64::consts::TAU;
 type Complex = [f64; 2];
 
-pub(crate) struct PartitionProposal {
-    pub pixels: Vec<u8>,
-    pub block_span: usize,
+pub(crate) enum PartitionProposal {
+    Plateaus { pixels: Vec<u8>, block_span: usize },
+    Shading(BlockNoise),
+}
+
+pub(crate) struct BlockNoise {
+    /// Rounding variance of a block mean, the same for every block.
+    pub(crate) mean_variance: f64,
+    /// Pixel noise estimated after restoring the shading.
+    pub(crate) variance: f64,
+    columns: usize,
+    blocks: Vec<Block>,
+}
+
+struct Block {
+    variance: f64,
+    precision: f64,
+}
+
+impl BlockNoise {
+    /// Even a smooth slope can have a large rounding error with little
+    /// visible correction. Use its predicted variance unless the correction
+    /// shows more variation, as at sharp edges. Remove the mean first to
+    /// count the DC term only once.
+    pub(crate) fn measure(
+        original: &crate::image_resize::OwnedImage, recovered: &[u8],
+        mean_variance: f64, slope_variance: f64, alternating: impl Fn(usize, usize) -> bool,
+    ) -> Self {
+        let (width, height) = (original.width, original.height);
+        let columns = width.div_ceil(8);
+        let mut blocks = Vec::with_capacity(columns * height.div_ceil(8));
+        let noise = |bgra| crate::region_tree::noise_variance(crate::region_data::Raster { width, height, bgra });
+        let variance = noise(recovered);
+        let mut decoded_variance = None;
+        for top in (0..height).step_by(8) {
+            for left in (0..width).step_by(8) {
+                // In fine print both the Haar detail and corrections along
+                // the edge of the patch include genuine alternating ink.
+                if alternating(left, top) {
+                    let local = crate::region_tree::BYTE_VARIANCE;
+                    blocks.push(Block { variance: local, precision: variance / local });
+                    continue;
+                }
+                let mut sum = [0.; 3];
+                let mut squares = 0.;
+                let mut count = 0.;
+                for y in top..height.min(top + 8) {
+                    for x in left..width.min(left + 8) {
+                        let at = 4 * (y * width + x);
+                        for c in 0..3 {
+                            let d = f64::from(recovered[at + c]) - f64::from(original.bgra[at + c]);
+                            sum[c] += d;
+                            squares += d * d;
+                        }
+                        count += 1.;
+                    }
+                }
+                let local = if squares > 0. {
+                    let means = sum.iter().map(|v| v * v).sum::<f64>() / count;
+                    let ac = (squares - means) / (3. * count);
+                    variance + (mean_variance + ac.max(slope_variance))
+                } else {
+                    // Restoring the surrounding paper must not make untouched
+                    // strokes look more precise than they were in the JPEG.
+                    *decoded_variance.get_or_insert_with(|| noise(&original.bgra))
+                };
+                // At a sharp edge the correction measures much of the error
+                // *removed* by recovery. Using all of it as residual noise
+                // erases thin strokes. Interpolate on the variance scale
+                // between a clean slope and the observed correction.
+                let floor = variance + mean_variance;
+                let residual = if local > floor + slope_variance {
+                    floor + (slope_variance * (local - floor)).sqrt()
+                } else {
+                    local
+                };
+                blocks.push(Block { variance: local, precision: variance / residual });
+            }
+        }
+        Self { mean_variance, columns, variance, blocks }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn uniform(width: usize, height: usize, mean_variance: f64, variance: f64, precision: f64) -> Self {
+        let columns = width.div_ceil(8);
+        let blocks = (0..columns * height.div_ceil(8)).map(|_| Block { variance, precision }).collect();
+        Self { mean_variance, variance, columns, blocks }
+    }
+
+    pub(crate) fn relative_precision(&self, x: usize, y: usize) -> f64 {
+        self.blocks[y / 8 * self.columns + x / 8].precision
+    }
+
+    pub(crate) fn local_variance(&self, x: usize, y: usize) -> f64 {
+        self.blocks[y / 8 * self.columns + x / 8].variance
+    }
 }
 
 fn transform(

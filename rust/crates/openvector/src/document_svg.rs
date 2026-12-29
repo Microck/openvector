@@ -901,7 +901,7 @@ mod tests {
             geometry: crate::region_gradient::GradientGeometry::Linear {
                 ends: [[1., 1.], [1., 4.]],
             },
-            colors: [[0; 3], [255; 3]], middle: None,
+            colors: [[0; 3], [255; 3]], middle: vec![],
         };
         let paints = crate::region_gradient::RegionPaints::from([(0, gradient)]);
         let painted = |g: &FittedGeometry| collect_text(|out|

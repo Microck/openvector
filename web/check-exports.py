@@ -19,15 +19,15 @@ PNG = FIXTURES / "browser-session-logo.png"
 # One native automatic trace of JPEG. EMF uses a 960x960, 254x254 mm
 # reference display. The EPS digest excludes only its variable date value.
 FORMATS = {
-    "ai":  (920, 178, "c37cbcec3091fa74601169b12e6b59b8bfe644dbf4dc18c107aae14bd23e877d"),
-    "dxf": (1020, 178, "ec9b676ad9b77762d6afaee658407ea0591f2230ec2f552a47286a9f43841aed"),
-    "emf": (1110, 178, "14e28852cc886fefdbc1016f36335716c6ea0c4747ff5c8db9427fac1a22011a"),
-    "eps": (920, 214, "5ac49426041141c36e437e7416ff38e7542adb7ef65a18e16c3e540a06b2e0aa"),
-    "pdf": (1020, 214, "491ae411d67346b3b93cbf3c6084f952163afff3949dec5c3652bfe667196a35"),
-    "svg": (1110, 214, "6d25839e9142c8f81ee10d5cd3b86336d1968cd764e304d86c0daf912c4e8774"),
+    "ai":  (920, 178, "0602f1350bd7cb5dd9305377b21f639271835f3cb5e324082867b428d562d211"),
+    "dxf": (1020, 178, "adf40000a69096955633ec76a6ed09eeaee6eee0810dccf123b693c380d1e2d6"),
+    "emf": (1110, 178, "1d0fe86de5fef59b7fbfd3436367a8aa0213816bd8e958bf6e429e3654bf6cc3"),
+    "eps": (920, 214, "f39cbd4c7dbae1b79aa7476d1580a36796677ae5458602aed990851acb197269"),
+    "pdf": (1020, 214, "63fb32770606f7264e94bf8f28570f8c58b743209a7253c2f0486d5f30283e2f"),
+    "svg": (1110, 214, "53e3505b92a2bd155e791d5e319c25b683305a674a5577fdcd37c9a4fc723122"),
 }
 # Native CoreSession with setSource/runAutomatic on PNG, BMP, then JPEG.
-REUSED_SVG = "9224c53366f055776bfbc2a87294ed678e88632e1930b40774001e64f6d6d790"
+REUSED_SVG = "82a972aafc6bf9edcc527d778df306d686abf359bb879c6ce9e2409196cf8498"
 BLUE = (47, 111, 236)
 SELECTED = (36, 50, 79)
 

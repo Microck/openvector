@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 #[path = "paint-contour.rs"]
 mod contour;
+pub(crate) use contour::ellipse;
 #[path = "paint-illumination.rs"]
 mod illumination;
 #[path = "paint-ink.rs"]
@@ -106,6 +107,9 @@ impl TryFrom<Vec<Shade>> for Surface {
 }
 
 impl Surface {
+    /// Number of ring coordinate units per source pixel.
+    pub const UNITS_PER_PIXEL: f64 = crate::curve_coverage::PATH_UNITS;
+
     /// Expose the exact boundaries to the viewer's path overlay.
     pub fn visit_rings(&self, mut visit: impl FnMut(&[[i64; 6]], f64)) {
         fn walk(shades: &[Shade], visit: &mut impl FnMut(&[[i64; 6]], f64)) {
@@ -174,34 +178,54 @@ fn valid(shades: &[Shade]) -> bool {
         })
 }
 
+fn tint_cost(image: &OwnedImage, weighted_specks: f64, mean_variance: f64) -> f64 {
+    if mean_variance == 0. || weighted_specks == 0. {
+        return 0.;
+    }
+    // Scale the cost to the two error sums using pixels near a color
+    // change. Extra flat paper should not make a speck more expensive.
+    let pixels = image.bgra.as_chunks::<4>().0;
+    let active = (0..pixels.len())
+        .filter(|&i| tones::adjacent(i, image.width, pixels.len()).any(|j| pixels[i] != pixels[j]))
+        .count();
+    // Each speck is weighted by the excess tone steps in its paint.
+    // A JPEG block mean covers 64 pixels. Each error sum measures
+    // six channels per pixel (RGB on each of two mattes).
+    let energy = weighted_specks * 64. * mean_variance;
+    energy * 6. * 6. * active as f64
+}
+
 /// Compare the complete layered prediction with the calibrated partition.
 /// Both residuals include the two mattes used by the existing paint fit.
+/// `mean_variance` is the rounding variance of a JPEG block mean, or zero without recovery.
 pub(crate) fn fit_surface(
     image: &OwnedImage,
     partition_error: f64,
+    mean_variance: f64,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Option<Surface> {
     use std::sync::atomic::Ordering;
     if partition_error <= 0. || cancel.load(Ordering::Relaxed) || !spectrum::simple_colors(image) {
         return None;
     }
-    let shades = if let Some(scene) = ramp::render(image, cancel) {
-        scene
+    let (shades, cost) = if let Some(scene) = ramp::render(image, cancel) {
+        (scene, 0.)
     } else if cancel.load(Ordering::Relaxed) || !spectrum::supported(image) {
         return None;
     } else if let Some(scene) = illumination::glaze::render(image, cancel) {
-        scene
+        (scene, 0.)
     } else {
         let mut substrate = image.clone();
         let ink = ink::lift(&mut substrate, cancel);
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
-        let mut fields = tones::render(spectrum::separate(&substrate)?, image.width, cancel)?;
-        fields.extend(ink);
-        fields
+        let fields = spectrum::separate(&substrate, mean_variance)?;
+        let (mut shades, weighted_specks) = tones::render(fields, image.width, cancel)?;
+        shades.extend(ink);
+        (shades, tint_cost(image, weighted_specks, mean_variance))
     };
-    if cancel.load(Ordering::Relaxed) {
+    if cost >= partition_error || cancel.load(Ordering::Relaxed) {
         return None;
     }
     let surface = Surface::try_from(shades).ok()?;
@@ -210,7 +234,7 @@ pub(crate) fn fit_surface(
         return None;
     }
     let pixels = out.bgra.as_chunks::<4>().0.iter().map(|&[b, g, r, a]| [r, g, b, a].map(f32::from));
-    (crate::region_gradient::drawing_error(image, pixels) < partition_error).then_some(surface)
+    (crate::region_gradient::drawing_error(image, pixels) < partition_error - cost).then_some(surface)
 }
 
 pub(crate) fn plan(
@@ -355,6 +379,20 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn blank_margins_do_not_raise_the_cost_of_tint_specks() {
+        let dot = |size| {
+            let mut bgra = vec![255; 4 * size * size];
+            let center = 4 * (size / 2 * size + size / 2);
+            bgra[center..center + 3].fill(0);
+            OwnedImage { width: size, height: size, bgra }
+        };
+        let cost = tint_cost(&dot(3), 1., 1.);
+        assert!(cost > 0.);
+        assert_eq!(tint_cost(&dot(35), 1., 1.), cost);
+        assert_eq!(tint_cost(&dot(3), 1., 0.), 0.);
+    }
+
+    #[test]
     fn fit_a_gradient_on_clear_paper_using_both_mattes() {
         let w = 48;
         let mut picture = OwnedImage { width: w, height: w, bgra: Vec::new() };
@@ -365,13 +403,13 @@ mod tests {
             picture.bgra.extend(if ink { [bgr[0], bgr[1], bgr[2], 255] } else { [0; 4] });
         }
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let shade = fit_surface(&picture, f64::INFINITY, &cancel).unwrap();
+        let shade = fit_surface(&picture, f64::INFINITY, 0., &cancel).unwrap();
         let image = shade.render(48, 48, 1., [0.; 2]).unwrap();
         assert!(image.has_alpha);
         assert_eq!(&image.bgra[0..4], &[0; 4]);
         let k = 4 * (18 * w + 20);
         assert_eq!(&image.bgra[k..k + 4], &picture.bgra[k..k + 4]);
-        assert!(fit_surface(&picture, 0., &cancel).is_none());
+        assert!(fit_surface(&picture, 0., 0., &cancel).is_none());
     }
 
     #[test]
@@ -390,7 +428,7 @@ mod tests {
                 .collect(),
         };
         let running = std::sync::atomic::AtomicBool::new(false);
-        assert!(fit_surface(&lit_page(|_, _| false), f64::INFINITY, &running).is_some());
+        assert!(fit_surface(&lit_page(|_, _| false), f64::INFINITY, 0., &running).is_some());
         let marks: [(&str, fn(usize, usize) -> bool); 4] = [
             ("line", |x, y| y == 53 && (54..66).contains(&x)),
             ("dot", |x, y| x.abs_diff(59) + y.abs_diff(53) < 3),
@@ -399,7 +437,7 @@ mod tests {
         ];
         for (name, mark) in marks {
             // Declining leaves the mark to the editable partition.
-            let Some(surface) = fit_surface(&lit_page(mark), f64::INFINITY, &running) else { continue };
+            let Some(surface) = fit_surface(&lit_page(mark), f64::INFINITY, 0., &running) else { continue };
             let painted = surface.render(size as i64, size as i64, 1., [0.; 2]).unwrap();
             let gray = |x: usize, y: usize| i32::from(painted.bgra[4 * (y * size + x)]);
             let depth: Vec<_> = (0..size * size)
@@ -442,7 +480,7 @@ mod tests {
         assert!(!spectrum::supported(&original));
         assert!(spectrum::supported(&filtered));
         let running = std::sync::atomic::AtomicBool::new(false);
-        assert!(fit_surface(&original, f64::INFINITY, &running).is_none());
+        assert!(fit_surface(&original, f64::INFINITY, 0., &running).is_none());
     }
 
     fn two_regions() -> FittedGeometry {
@@ -624,9 +662,9 @@ mod tests {
                 ends: [[0., 0.], [3., 2.]],
             },
             colors: [[0, 0, 255], [0, 255, 0]],
-            middle: None,
+            middle: vec![],
         };
-        let paints = [(0, paint), (2, paint)].into_iter().collect();
+        let paints = [(0, paint.clone()), (2, paint)].into_iter().collect();
         let svg = crate::vector_file::collect_text(|out| crate::document_svg::serialize_painted(
             &VectorOutputInput::new(&geometry, 3, 2), Some(&paints), out,
         )).unwrap();
@@ -677,7 +715,7 @@ mod tests {
                 image.bgra.extend([tone, tone, tone, 255]);
             }
             let cancel = std::sync::atomic::AtomicBool::new(false);
-            let surface = fit_surface(&image, f64::INFINITY, &cancel).unwrap();
+            let surface = fit_surface(&image, f64::INFINITY, 0., &cancel).unwrap();
             assert_eq!(surface.0.len(), 2);
             for s in &surface.0 {
                 let ShadePaint::Gradient(paint) = &s.paint else {

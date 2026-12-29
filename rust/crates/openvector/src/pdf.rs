@@ -2,7 +2,7 @@
 use crate::curve_coverage::PATH_UNITS;
 use crate::fitting::FitNode;
 use crate::paint_layers::{Axis, Gradient, Ring, Shade, ShadePaint, Surface};
-use crate::region_gradient::{svg_number, GradientGeometry, RegionPaint, RegionPaints};
+use crate::region_gradient::{svg_number, RegionPaint, RegionPaints};
 use crate::vector_file::TextOutput;
 use crate::vector_output::*;
 use std::collections::{HashMap, HashSet};
@@ -125,18 +125,9 @@ fn multiply(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
     [p, q, r, s, t + b[4], u + b[5]]
 }
 fn region_pattern(id: usize, paint: &RegionPaint, options: &VectorOutputOptions) -> String {
-    let [first, last] = paint.colors;
-    let mut stops = vec![(0., unit(first)), (1., unit(last))];
-    if let Some((offset, middle)) = paint.middle { stops.insert(1, (offset, unit(middle))); }
-    let axis = match paint.geometry {
-        GradientGeometry::Linear { ends } => Axis::Linear(ends),
-        GradientGeometry::Radial { center: [x, y], radii: [inner, outer] } => {
-            // The ramp starts at the inner circle.
-            for stop in &mut stops { stop.0 = (inner + stop.0 * (outer - inner)) / outer; }
-            Axis::Radial([outer, 0., 0., outer, x, y])
-        }
-    };
-    format!("/P{id} {}\n", pattern(axis, page_matrix(options), &stops))
+    let gradient = paint.gradient(255);
+    let stops: Vec<_> = gradient.stops.iter().map(|&(t, [b, g, r, _])| (t, unit([r, g, b]))).collect();
+    format!("/P{id} {}\n", pattern(gradient.axis, page_matrix(options), &stops))
 }
 
 /// The joint surface, drawn the way the document SVG draws it. Paths stay on
