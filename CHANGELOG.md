@@ -6,7 +6,7 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-28
+## [0.3.0] - 2026-12-29
 
 ### Changed
 
@@ -17,6 +17,7 @@ Dates are the GitHub release publication dates in UTC.
 ### Fixed
 
 - Give PDF export the same smooth shading as SVG, and hide the thin lines between neighboring shapes in stacked PDFs.
+- Follow the whole outline of a shape that touches itself at a corner, so small details such as letters no longer disappear.
 - Stop sooner when a trace is cancelled during the search for smooth shading.
 
 ## [0.2.1] - 2026-12-14
