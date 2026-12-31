@@ -39,6 +39,9 @@ pub struct DocumentView {
     pub source_alpha_type: u8,
     /// Exact document-owned stage keys, including the applied segmentation edit key.
     pub stage_keys: openvector::image_document::StageKeys,
+    /// Whether the regions named by the segmentation key still exist. Palette
+    /// analysis can replace them without changing that key.
+    pub has_current_regions: bool,
     /// Live editor key, distinct from the applied segmentation edit key.
     pub editor_key: Option<String>,
     pub has_committed_edits: bool,
@@ -65,6 +68,14 @@ pub struct DocumentView {
     pub redo: bool,
     pub edit_color: [f32; 4],
     pub edit_tool: i32,
+}
+impl DocumentView {
+    /// Whether these controls need new regions, including after palette analysis
+    /// has replaced the regions behind a segmentation key that still matches.
+    pub fn needs_segmentation(&self, settings: &DocumentSettings) -> bool {
+        !self.has_current_regions
+            || self.stage_keys.segmentation != openvector::document_controls::document_segmentation_key(settings)
+    }
 }
 #[derive(Clone, Debug)]
 pub enum Command {

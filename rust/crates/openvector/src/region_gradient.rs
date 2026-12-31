@@ -1,17 +1,20 @@
 //! Fit region paints to source interiors and to the pixel coverage of the fitted contours.
-use crate::{contour_fitting::FittedGeometry, image_resize::OwnedImage};
+use crate::{contour_fitting::FittedGeometry, curve_coverage::JpegFit, image_resize::OwnedImage};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GradientGeometry {
     Linear { ends: [[f64; 2]; 2] },
     Radial { center: [f64; 2], radii: [f64; 2] },
+    /// A unit disk mapped by an affine transform, as in `paint_layers::Axis::Radial`.
+    Oval { disk: [f64; 6] },
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RegionPaint {
     pub geometry: GradientGeometry,
     pub colors: [[u8; 3]; 2],
-    pub middle: Option<(f64, [u8; 3])>,
+    /// Colors between the first and the last, by rising position.
+    pub middle: Vec<(f64, [u8; 3])>,
 }
 pub type RegionPaints = BTreeMap<usize, RegionPaint>;
 pub(crate) fn svg_number(value: f64, places: usize) -> String {
@@ -36,11 +39,16 @@ impl RegionPaint {
                 format!(r#"gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}""#, n(x), n(y), n(outer)),
                 if inner == 0. { String::new() } else { format!(r#" offset="{}""#, svg_number(inner/outer,7)) },
             ),
+            GradientGeometry::Oval { disk } => (
+                "radialGradient",
+                format!(r#"gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix({})""#, disk.map(n).join(" ")),
+                String::new(),
+            ),
         };
         let stop = |color: [u8;3]| if color == [0;3] { String::new() } else {
             format!(r#" stop-color="{}""#, crate::document_svg::svg_color(color))
         };
-        let middle = self.middle.map(|(t,c)| format!(r#"<stop offset="{}"{}/>"#,svg_number(t,7),stop(c))).unwrap_or_default();
+        let middle = self.middle.iter().map(|&(t,c)| format!(r#"<stop offset="{}"{}/>"#,svg_number(t,7),stop(c))).collect::<String>();
         let space = if coordinates.is_empty() { "" } else { " " };
         (tag, format!(r#"{space}{coordinates}><stop{offset}{}/>{middle}<stop offset="1"{}/></{tag}>"#, stop(self.colors[0]), stop(self.colors[1])))
     }
@@ -70,10 +78,7 @@ impl RegionPaint {
                 .map(|k| f64::from(l[k].abs_diff(r[k])) / span)
                 .fold(0., f64::max)
         };
-        let max_channel_slope = match self.middle {
-            Some((t, mid)) => slope(self.colors[0], mid, t).max(slope(mid, self.colors[1], 1. - t)),
-            None => slope(self.colors[0], self.colors[1], 1.),
-        };
+        let max_channel_slope = self.stops().zip(self.stops().skip(1)).map(|((t, a), (u, b))| slope(a, b, u - t)).fold(0., f64::max);
         let mut best = None;
         for [u, v] in [
             [0., -intercept / slope_y],
@@ -144,16 +149,37 @@ impl RegionPaint {
                 center: [a, b],
                 radii: [inner, outer],
             } => (libm::hypot(x - a, y - b) - inner) / (outer - inner),
+            GradientGeometry::Oval { disk: [a, b, c, d, tx, ty] } => {
+                let (x, y, area) = (x - tx, y - ty, a * d - b * c);
+                libm::hypot((d * x - c * y) / area, (a * y - b * x) / area)
+            }
         }
+    }
+
+    fn stops(&self) -> impl Iterator<Item = (f64, [u8; 3])> + '_ {
+        std::iter::once((0., self.colors[0])).chain(self.middle.iter().copied()).chain([(1., self.colors[1])])
+    }
+
+    /// The same paint on a stacked path. A circular ramp begins at its inner radius.
+    pub fn gradient(&self, alpha: u8) -> crate::paint_layers::Gradient {
+        use crate::paint_layers::{Axis, Gradient};
+        let (axis, start) = match self.geometry {
+            GradientGeometry::Linear { ends } => (Axis::Linear(ends), 0.),
+            GradientGeometry::Radial { center: [x, y], radii: [inner, outer] } => {
+                (Axis::Radial([outer, 0., 0., outer, x, y]), inner / outer)
+            }
+            GradientGeometry::Oval { disk } => (Axis::Radial(disk), 0.),
+        };
+        let stops = self.stops().map(|(t, [r, g, b])| (start + (1. - start) * t, [b, g, r, alpha])).collect();
+        Gradient { axis, stops }
     }
 
     pub(crate) fn rgb_at(&self, point: [f64; 2]) -> Rgb {
         let t = self.position(point).clamp(0., 1.);
-        let (lo, hi, t) = match self.middle {
-            Some((split, c)) if t < split => (self.colors[0], c, t / split),
-            Some((split, c)) => (c, self.colors[1], (t - split) / (1. - split)),
-            None => (self.colors[0], self.colors[1], t),
-        };
+        let i = self.middle.partition_point(|&(u, _)| u <= t);
+        let (from, lo) = self.middle[..i].last().copied().unwrap_or((0., self.colors[0]));
+        let (to, hi) = self.middle.get(i).copied().unwrap_or((1., self.colors[1]));
+        let t = (t - from) / (to - from);
         std::array::from_fn(|k| (1. - t) * f64::from(lo[k]) + t * f64::from(hi[k]))
     }
 }
@@ -240,7 +266,8 @@ impl SpatialSamples {
     }
 }
 
-pub(crate) fn fit(im: &OwnedImage, seg: &[i32], g: &FittedGeometry) -> RegionPaints {
+/// `recovered` pixels come from a JPEG, where one region can hold a whole soft shadow.
+pub(crate) fn fit(im: &OwnedImage, seg: &[i32], g: &FittedGeometry, recovered: bool) -> RegionPaints {
     let (w, h) = (im.width, im.height);
     let raster = crate::region_data::Raster { width: w, height: h, bgra: &im.bgra };
     let mut samples = vec![SpatialSamples::default(); g.regions.len()];
@@ -273,14 +300,11 @@ pub(crate) fn fit(im: &OwnedImage, seg: &[i32], g: &FittedGeometry) -> RegionPai
             *inside = if inside.all.is_empty() { marks } else { SpatialSamples::default() };
         }
     }
-    samples
-        .iter()
-        .enumerate()
-        .filter_map(|(r, s)| {
-            let [b, g, rgb_r, _] = g.regions[r].bgra;
-            fit_region(im, s, [rgb_r, g, b].map(f64::from), r).map(|paint| (r, continued(paint, &borders[r])))
-        })
-        .collect()
+    crate::curve_coverage::in_order(samples.len(), |r| {
+        let [b, green, red, _] = g.regions[r].bgra;
+        fit_region(im, &samples[r], [red, green, b].map(f64::from), r, recovered)
+            .map(|paint| (r, continued(paint, &borders[r])))
+    }).into_iter().flatten().collect()
 }
 
 /// Continue a ramp of two colors past the interior of its region, as far as the samples along
@@ -288,6 +312,10 @@ pub(crate) fn fit(im: &OwnedImage, seg: &[i32], g: &FittedGeometry) -> RegionPai
 /// would take the last color that the wide part shows.
 fn continued(paint: RegionPaint, border: &[([f64; 2], Rgb)]) -> RegionPaint {
     const STEPS: usize = 32;
+    // Far from its center an oval has one color, so it goes on by itself.
+    if matches!(paint.geometry, GradientGeometry::Oval { .. }) {
+        return paint;
+    }
     let [from, to] = paint.colors.map(|c| c.map(f64::from));
     let color = |t: f64| [0, 1, 2].map(|k| from[k] + t * (to[k] - from[k]));
     // How far each end can go, from the end outward. No channel may leave the range of a byte.
@@ -333,6 +361,7 @@ fn continued(paint: RegionPaint, border: &[([f64; 2], Rgb)]) -> RegionPaint {
             GradientGeometry::Radial { center, radii: [inner, outer] } => {
                 GradientGeometry::Radial { center, radii: along(inner, outer) }
             }
+            oval @ GradientGeometry::Oval { .. } => oval,
         },
         colors: ends.map(|t| color(t).map(|v| v.round_ties_even().clamp(0., 255.) as u8)),
         middle: paint.middle,
@@ -347,6 +376,7 @@ fn fit_region(
     samples: &SpatialSamples,
     flat: Rgb,
     id: usize,
+    recovered: bool,
 ) -> Option<RegionPaint> {
     let (train, check) = (&samples.train, &samples.check);
     let w = im.width;
@@ -369,7 +399,14 @@ fn fit_region(
     };
     let linear = fit_linear(train, &xy, &rgb).filter(|p| pays(p, None));
     let radial = fit_radial(train, &xy, &rgb).filter(|p| pays(p, linear.as_ref()));
-    if radial.is_some() {
+    let fit_oval = |samples: &[usize]| {
+        let shown = |i| crate::smooth_surface::Sample { p: xy(i), rgb: rgb(i), weight: 1. };
+        crate::smooth_surface::Surface::fit(samples, shown).map(|s| s.paint())
+    };
+    let oval = if recovered { fit_oval(train).filter(|p| pays(p, radial.as_ref().or(linear.as_ref()))) } else { None };
+    if oval.is_some() {
+        fit_oval(&samples.all)
+    } else if radial.is_some() {
         fit_radial(&samples.all, &xy, &rgb)
     } else {
         linear.and_then(|_| fit_linear(&samples.all, &xy, &rgb))
@@ -438,7 +475,7 @@ fn fit_linear(
             ends: [lo, hi].map(|t| [cx + t * ax, cy + t * ay]),
         },
         colors: [c0, c1],
-        middle: None,
+        middle: vec![],
     })
 }
 
@@ -536,7 +573,7 @@ fn fit_radial(
         })
     });
     (colors[0] != colors[1]).then_some(RegionPaint {
-        middle: None,
+        middle: vec![],
         geometry: GradientGeometry::Radial {
             center,
             radii: [inner, outer],
@@ -574,7 +611,7 @@ mod tests {
                 height: size,
                 bgra,
             };
-            let paint = fit_region(&im, &samples, [120.; 3], 0);
+            let paint = fit_region(&im, &samples, [120.; 3], 0, false);
             match kind {
                 0 => assert!(paint.is_none()),
                 1 => assert!(matches!(
@@ -596,7 +633,7 @@ mod tests {
         let paint = RegionPaint {
             geometry: GradientGeometry::Linear { ends: [[10., 0.], [20., 0.]] },
             colors: [[100; 3], [120; 3]],
-            middle: None,
+            middle: vec![],
         };
         // The tip on the right goes on to 160. The border on the left stays at the first color.
         let border: Vec<_> = (0..40)
@@ -620,7 +657,7 @@ mod tests {
         for i in (0..width * height).filter(|i| (8..16).contains(&(i % width))) {
             samples.add(i, i % width, i / width);
         }
-        let paint = fit_region(&OwnedImage { width, height, bgra }, &samples, [127.; 3], 0).unwrap();
+        let paint = fit_region(&OwnedImage { width, height, bgra }, &samples, [127.; 3], 0, false).unwrap();
         for i in samples.all {
             let shown = paint.rgb_at([(i % width) as f64 + 0.5, (i / width) as f64 + 0.5])[0];
             assert!((shown - level(i)).abs() <= 1., "{i}: {shown}");
@@ -656,7 +693,6 @@ struct Pixel {
     /// So it does with all the pixels around, so no outline error reaches this one.
     inner: bool,
 }
-#[derive(Clone, Copy)]
 struct Model {
     paint: RegionPaint,
     loss: f64,
@@ -888,13 +924,13 @@ fn material_model(samples: &[Pixel], half: Option<(u8, [f64; 2])>, k: usize) -> 
                         beta[i] * ((0..k).map(|l| h[i][l] * beta[l]).sum::<f64>() - 2. * rhs[i][j]);
                 }
             }
-            if best.is_none_or(|p| loss < p.loss) {
+            if best.as_ref().is_none_or(|p| loss < p.loss) {
                 best = Some(Model {
                     loss,
                     paint: RegionPaint {
                         geometry: GradientGeometry::Linear { ends },
                         colors: [colors[0], colors[2]],
-                        middle: (k == 3).then_some((t, colors[1])),
+                        middle: if k == 3 { vec![(t, colors[1])] } else { vec![] },
                     },
                 });
             }
@@ -935,7 +971,7 @@ fn color_gain(s: &Pixel, rgb: Rgb, flat: Rgb) -> [f64; 2] {
 
 fn material_gain<'a>(
     samples: impl Iterator<Item = &'a Pixel>,
-    paint: RegionPaint,
+    paint: &RegionPaint,
     flat: Rgb,
 ) -> [f64; 2] {
     let mut gains = [0.; 2];
@@ -991,8 +1027,13 @@ pub(crate) fn fit_materials(
     colors: &[[u8; 4]],
     paints: &mut RegionPaints,
     rough_outlines: bool,
+    jpeg: Option<JpegFit<'_>>,
 ) -> Vec<[f32; 4]> {
     let (w, h) = (im.width, im.height);
+    let mean_variance = match jpeg {
+        Some(JpegFit::Shaded(evidence)) => Some(evidence.mean_variance()),
+        _ => None,
+    };
 
     let mut image = vec![[0_f32; 4]; w * h];
     for (id, area) in areas.iter().enumerate() {
@@ -1053,6 +1094,25 @@ pub(crate) fn fit_materials(
                 (x.saturating_sub(1)..=(x + 1).min(w - 1)).all(|x| covered[y * w + x] == id)
             })
         };
+        let seen = |i: usize| {
+            let [b, g, r, a] = source[i].map(f64::from);
+            if a > 0. { [r, g, b].map(|v| v * 255. / a) } else { flat }
+        };
+        // The spatial fit above already tested gradients on whole blocks.
+        // On broad, uniform JPEG regions a second fit to the edge pixels
+        // would turn color bleed into a gradient. A thin stroke still needs
+        // those samples to show its own shading.
+        if let Some(variance) = mean_variance {
+            let mut spread = crate::jpeg_input::shading::Spread::default();
+            for &(i, _) in area {
+                if inner(i) {
+                    spread.add(seen(i));
+                }
+            }
+            if spread.count * 2 > area.len() && spread.variance() <= variance {
+                continue;
+            }
+        }
         let samples: Vec<_> = area
             .iter()
             .map(|&(i, c)| {
@@ -1064,10 +1124,7 @@ pub(crate) fn fit_materials(
                     target: [0, 1, 2].map(|k| wgt * flat[k] + (matte[0][k] + matte[1][k]) * 0.5),
                     matte,
                     fold: fold(i % w, i / w),
-                    seen: {
-                        let [b, g, r, a] = source[i].map(f64::from);
-                        if a > 0. { [r, g, b].map(|v| v * 255. / a) } else { flat }
-                    },
+                    seen: seen(i),
                     solid: solid(c),
                     inner: inner(i),
                 }
@@ -1089,7 +1146,7 @@ pub(crate) fn fit_materials(
         // mix explains those pixels as well as a ramp does, and the ramp beats one flat color
         // nowhere else, drop it, unless the neighbor runs along the stroke.
         let thin = !is_mostly_solid(&samples);
-        let beside_one_neighbor = |model: RegionPaint, k: usize| {
+        let beside_one_neighbor = |model: &RegionPaint, k: usize| {
             let mut touching = BTreeMap::<usize, Vec<usize>>::new();
             let mut around = vec![vec![]; area.len()];
             for (n, &(i, _)) in area.iter().enumerate() {
@@ -1142,9 +1199,9 @@ pub(crate) fn fit_materials(
                     let middle = shown.iter().find(|(_, flux)| { below += flux; below >= half });
                     middle.map_or(0, |(v, _)| v.round_ties_even().clamp(0., 255.) as u8)
                 });
-                let even = RegionPaint { geometry: model.geometry, colors: [even; 2], middle: None };
-                let gain = |paint| material_gain(rest(), paint, flat).into_iter().sum::<f64>();
-                score(gain(model) - gain(even).max(0.), loss) <= price(k)
+                let even = RegionPaint { geometry: model.geometry, colors: [even; 2], middle: vec![] };
+                let gain = |paint: &RegionPaint| material_gain(rest(), paint, flat).into_iter().sum::<f64>();
+                score(gain(model) - gain(&even).max(0.), loss) <= price(k)
             })
         };
         let mut selected = None;
@@ -1153,15 +1210,16 @@ pub(crate) fn fit_materials(
             let Some(model) = material_model(&samples, None, k) else {
                 continue;
             };
-            let pair = material_gain(samples.iter(), model, flat);
+            let pair = material_gain(samples.iter(), &model, flat);
             let total: f64 = pair.into_iter().sum();
-            // An outline that is a little off can look like a ramp along the rim.
-            let away = material_gain(samples.iter().filter(|s| s.inner), model, flat);
-            if pair.iter().any(|v| *v <= 0.)
-                || rough_outlines && away.iter().sum::<f64>() < 0.
-                || score(total, loss) <= price(k)
-            {
+            if pair.iter().any(|v| *v <= 0.) || score(total, loss) <= price(k) {
                 continue;
+            }
+            // A rough outline can look shaded. Even after refinement an extra
+            // stop can fit JPEG color bleed at one end of an otherwise flat fill.
+            if rough_outlines || (matches!(jpeg, Some(JpegFit::Flat(_))) && k > 2) {
+                let away = material_gain(samples.iter().filter(|s| s.inner), &model, flat);
+                if away.iter().sum::<f64>() < 0. { continue; }
             }
             let GradientGeometry::Linear { ends: [from, to] } = model.geometry else {
                 continue;
@@ -1176,7 +1234,7 @@ pub(crate) fn fit_materials(
                     break;
                 };
                 let other = || samples.iter().filter(|s| s.fold != fold);
-                let pair = material_gain(other(), model, flat);
+                let pair = material_gain(other(), &model, flat);
                 let mut mass = 0.;
                 let mut rhs = [0.; 3];
                 for v in samples.iter().filter(|s| s.fold == fold) {
@@ -1189,15 +1247,15 @@ pub(crate) fn fit_materials(
                 let null = RegionPaint {
                     geometry: model.geometry,
                     colors: [solid; 2],
-                    middle: None,
+                    middle: vec![],
                 };
-                let flat_gain = material_gain(other(), null, flat);
+                let flat_gain = material_gain(other(), &null, flat);
                 for j in 0..2 {
                     gain[j] += pair[j] - flat_gain[j].max(0.);
                 }
             }
             let benefit = score(gain.into_iter().sum(), loss) - price(k);
-            if gain.iter().all(|v| *v > 0.) && benefit > best && !(thin && beside_one_neighbor(model, k)) {
+            if gain.iter().all(|v| *v > 0.) && benefit > best && !(thin && beside_one_neighbor(&model, k)) {
                 best = benefit;
                 selected = Some((model, total));
             }
@@ -1233,7 +1291,7 @@ mod visible_material_tests {
         // A dark band on white. Its outline lies half a pixel too high, so the first row
         // of the band, half white in the source, counts as fully covered.
         let (w, h) = (24, 12);
-        let fit = |rough: bool, value: &dyn Fn(usize) -> u8| {
+        let fit = |rough: bool, jpeg, value: &dyn Fn(usize) -> u8| {
             let row = |y: usize| if (3..9).contains(&y) { value(y) } else { 255 };
             let bgra = (0..w * h).flat_map(|i| [row(i / w), row(i / w), row(i / w), 255]).collect();
             let im = OwnedImage { width: w, height: h, bgra };
@@ -1243,14 +1301,19 @@ mod visible_material_tests {
             };
             let mut paints = RegionPaints::default();
             let colors = [[255; 4], [60, 60, 60, 255]];
-            fit_materials(&im, &[area(false), area(true)], &colors, &mut paints, rough);
+            fit_materials(&im, &[area(false), area(true)], &colors, &mut paints, rough, jpeg);
             paints.contains_key(&1)
         };
         let band = |y: usize| if y == 3 { 158 } else { 60 };
-        assert!(fit(false, &band));
-        assert!(!fit(true, &band));
+        assert!(fit(false, None, &band));
+        assert!(!fit(true, None, &band));
+        // In a flat JPEG the same light row can come from edge bleed
+        // even when the final outline is in the right place.
+        assert!(!fit(false, Some(JpegFit::Flat(None)), &band));
         // A real ramp also shows inside the band.
-        assert!(fit(true, &|y| 20 + 16 * (y as u8 - 3)));
+        let ramp = |y: usize| 20 + 16 * (y as u8 - 3);
+        assert!(fit(true, None, &ramp));
+        assert!(fit(false, Some(JpegFit::Flat(None)), &ramp));
     }
 
     #[test]
@@ -1442,8 +1505,8 @@ mod visible_material_tests {
         }
         let im = OwnedImage { width: w, height: h, bgra };
         let mut paints = RegionPaints::new();
-        fit_materials(&im, &areas, &[[25, 29, 44, 255], [73, 95, 135, 255], [0, 0, 255, 255]], &mut paints, false);
-        paints.get(&1).copied()
+        fit_materials(&im, &areas, &[[25, 29, 44, 255], [73, 95, 135, 255], [0, 0, 255, 255]], &mut paints, false, None);
+        paints.remove(&1)
     }
 
     #[test]
@@ -1500,7 +1563,7 @@ mod visible_material_tests {
         }
         let im = OwnedImage { width: w, height: h, bgra };
         let mut paints = RegionPaints::new();
-        fit_materials(&im, &areas, &[[30, 30, 30, 255], [180, 180, 180, 255]], &mut paints, false);
+        fit_materials(&im, &areas, &[[30, 30, 30, 255], [180, 180, 180, 255]], &mut paints, false, None);
         let paint = paints.get(&1).unwrap();
         assert!(paint.rgb_at([9.5, 9.5])[0] - paint.rgb_at([10.5, 10.5])[0] > 100., "{paint:?}");
     }
@@ -1526,7 +1589,7 @@ mod visible_material_tests {
         }
         for fold in [0, 1] {
             let p = material_model(&pixels, Some((fold, [1., 0.])), 3).unwrap();
-            assert!(p.middle.is_some());
+            assert!(!p.middle.is_empty());
             for s in pixels.iter().filter(|s| s.fold != fold) {
                 assert!((p.rgb_at(s.p)[0] - s.target[0] / s.flux).abs() < 2.);
             }
@@ -1746,7 +1809,7 @@ mod joint_material_tests {
                 layers: None, cubic_storage_slots: 0, cubics: vec![], nodes: vec![],
                 regions: vec![region([2, 193, 234, 255]), region([0, 95, 115, 255])],
             };
-            fit(&OwnedImage { width: W, height: W, bgra }, &seg, &g).iter().any(|(r, _)| *r == 1)
+            fit(&OwnedImage { width: W, height: W, bgra }, &seg, &g, false).iter().any(|(r, _)| *r == 1)
         };
         assert!(shaded(false));
         assert!(!shaded(true));

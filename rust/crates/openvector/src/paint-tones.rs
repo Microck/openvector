@@ -581,10 +581,10 @@ fn marks(f: &mut Field, w: usize) -> Vec<Shade> {
     output
 }
 
-// Compare variation across measured cells before discretizing the paint.
-// A slowly varying material can represent a broad continuous shade across
-// many cells. Sampling it more finely for the writer supplies no new data.
-fn resolved(f: &Field, w: usize, base: Option<&[f64]>) -> bool {
+// Reject paint that varies too fast to trace. Otherwise return the mean
+// number of tone steps beyond the first at a crossing, measured before
+// the writer chooses how many contours to draw.
+fn excess_levels(f: &Field, w: usize, base: Option<&[f64]>) -> Option<f64> {
     let color = |k: f64| f.palette[k.round() as usize];
     let at = |i: usize| {
         let p = color(f.tone[i]);
@@ -597,6 +597,7 @@ fn resolved(f: &Field, w: usize, base: Option<&[f64]>) -> bool {
     };
     let mut measurements = 0usize;
     let mut variation = 0.;
+    let mut squared = 0.;
     for (i, &alpha) in f.coverage.iter().enumerate() {
         if alpha <= 0.5 {
             continue;
@@ -606,11 +607,37 @@ fn resolved(f: &Field, w: usize, base: Option<&[f64]>) -> bool {
         for j in [left, above] {
             if j < i && f.coverage[j] > 0.5 {
                 measurements += 1;
-                variation += distance(p, at(j));
+                let step = distance(p, at(j));
+                variation += step;
+                squared += step * step;
             }
         }
     }
-    variation <= STEP * measurements as f64
+    if variation > STEP * measurements as f64 {
+        return None;
+    }
+    // Weight each color change by its size so flat paper cannot dilute
+    // a crowded edge. The weighted mean is sum(d²) / sum(d) in byte values.
+    let covered = STEP * variation;
+    Some(if squared > covered { squared / covered - 1. } else { 0. })
+}
+
+// Handles can extend past a one-pixel loop and move when a curve is split.
+fn fits_one_pixel(ring: &[[i64; 6]]) -> bool {
+    use lyon_geom::{Box2D, CubicBezierSegment, point};
+    let Some(&[.., x, y]) = ring.last() else { return false };
+    let mut from = point(x as f64, y as f64);
+    let mut bounds = Box2D::new(from, from);
+    for segment in ring {
+        let [a, b, c, d, x, y] = segment.map(|q| q as f64);
+        let curve = CubicBezierSegment { from, ctrl1: point(a, b), ctrl2: point(c, d), to: point(x, y) };
+        bounds = crate::curve_topology::hull(bounds, curve.bounding_box());
+        if bounds.width() > PATH_UNITS || bounds.height() > PATH_UNITS {
+            return false;
+        }
+        from = curve.to;
+    }
+    true
 }
 
 fn tints<'a>(values: &'a mut [f64], w: usize, dist: &[usize], ground: f64, scale: f64) -> contour::Levels<'a> {
@@ -648,7 +675,7 @@ fn opaque_colors(f: &Field, delta: &[f64], bins: usize) -> [Color; 2] {
     })
 }
 
-fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, cancel: &AtomicBool) -> Option<()> {
+fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, cancel: &AtomicBool) -> Option<f64> {
     if cancel.load(Ordering::Relaxed) {
         return None;
     }
@@ -657,7 +684,7 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
     let counts = histogram(&f);
     let mode = counts.iter().enumerate().max_by_key(|&(_, &k)| k).unwrap().0;
     if counts[mode] == 0 {
-        return Some(());
+        return Some(0.);
     }
     let back = matte.is_none();
     let coverage = matte.unwrap_or(&f.coverage);
@@ -677,7 +704,7 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
     };
     let rings = if back { vec![canvas(w, n / w)] } else { contour::outline(coverage, w) };
     if rings.is_empty() {
-        return Some(());
+        return Some(0.);
     }
     let mut layers = vec![Shade::solid(vec![canvas(w, n / w)], bgra(p[ground], 1.))];
     if back {
@@ -722,9 +749,8 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
     } else {
         None
     };
-    if !resolved(&f, w, base.as_ref().map(|(values, _)| values.as_slice())) {
-        return None;
-    }
+    let excess = excess_levels(&f, w, base.as_ref().map(|(values, _)| values.as_slice()))?;
+    let first_tint = layers.len();
     if let Some((_, mut delta)) = base {
         let count = (distance(p[0], p[p.len() - 1]) / STEP).ceil() as usize;
         let opaque = opaque_colors(&f, &delta, count);
@@ -758,6 +784,14 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
             }
         }
     }
+    // Count only the specks made by slicing this paint into tints.
+    // The mask, underlying light and independently fitted marks are separate.
+    let weighted_specks = if excess > 0. {
+        let tint_rings = layers[first_tint..].iter().flat_map(|s| &s.rings);
+        excess * tint_rings.filter(|r| fits_one_pixel(r)).count() as f64
+    } else {
+        0.
+    };
     layers.extend(details);
     if back {
         shades.extend(layers);
@@ -766,20 +800,21 @@ fn coat(mut f: Field, w: usize, matte: Option<&[f64]>, shades: &mut Vec<Shade>, 
     } else {
         shades.push(Shade { rings, paint: ShadePaint::Mask(layers) });
     }
-    Some(())
+    Some(weighted_specks)
 }
-pub(super) fn render(mut fields: Vec<Field>, width: usize, cancel: &AtomicBool) -> Option<Vec<Shade>> {
+
+pub(super) fn render(mut fields: Vec<Field>, width: usize, cancel: &AtomicBool) -> Option<(Vec<Shade>, f64)> {
     let mut shades = Vec::new();
     let dark = split(&mut fields[0], width);
-    coat(fields.remove(0), width, None, &mut shades, cancel)?;
+    let mut weighted_specks = coat(fields.remove(0), width, None, &mut shades, cancel)?;
     if let Some((over, mask)) = dark {
-        coat(over, width, Some(&mask), &mut shades, cancel)?;
+        weighted_specks += coat(over, width, Some(&mask), &mut shades, cancel)?;
     }
     for f in fields {
         let mask = f.coverage.clone();
-        coat(f, width, Some(&mask), &mut shades, cancel)?;
+        weighted_specks += coat(f, width, Some(&mask), &mut shades, cancel)?;
     }
-    Some(shades)
+    Some((shades, weighted_specks))
 }
 
 #[cfg(test)]
@@ -788,6 +823,17 @@ mod tests {
     fn gray(tone: Vec<f64>) -> Field {
         Field { palette: (0..=255).map(|i| [i as f64; 3]).collect(), coverage: vec![1.; tone.len()], tone }
     }
+    #[test]
+    fn splitting_a_tint_curve_does_not_change_its_size() {
+        // The arch reaches 15 grid units at its midpoint. Its handles reach 20.
+        let close = [16, 0, 0, 0, 0, 0];
+        let whole = [[0, 20, 16, 20, 16, 0], close];
+        let split = [[0, 10, 4, 15, 8, 15], [12, 15, 16, 10, 16, 0], close];
+        assert!(fits_one_pixel(&whole));
+        assert!(fits_one_pixel(&split));
+        assert!(!fits_one_pixel(&[[0, 24, 16, 24, 16, 0], close]));
+    }
+
     #[test]
     fn cancelled_tone_pass_keeps_the_existing_paint_stack() {
         let f = gray((0..32 * 32).map(|i| (i % 32) as f64).collect());
@@ -1105,7 +1151,7 @@ mod tests {
     #[test]
     fn continuous_tints_do_not_cut_holes_in_an_opaque_canvas() {
         let f = gray((0..32 * 32).map(|i| (i % 32 * 8) as f64).collect());
-        let shades = render(vec![f], 32, &AtomicBool::new(false)).unwrap();
+        let (shades, _) = render(vec![f], 32, &AtomicBool::new(false)).unwrap();
         assert_eq!(shades.len(), 1);
         assert_eq!(shades[0].rings, vec![canvas(32, 32)]);
         let super::super::ShadePaint::Gradient(paint) = &shades[0].paint else { panic!("opaque gradient") };
@@ -1122,7 +1168,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let shades = render(vec![f], w, &AtomicBool::new(false)).unwrap();
+        let (shades, _) = render(vec![f], w, &AtomicBool::new(false)).unwrap();
         let base = shades
             .iter()
             .find_map(|s| match &s.paint {
@@ -1210,7 +1256,7 @@ mod tests {
                     })
                     .collect(),
             );
-            let shades = render(vec![f], w, &AtomicBool::new(false)).unwrap();
+            let (shades, _) = render(vec![f], w, &AtomicBool::new(false)).unwrap();
             assert!(matches!(shades[0].paint, ShadePaint::Gradient(_)));
             let opaque = shades.iter().rev().find_map(|v| {
                 let ShadePaint::Solid([r, _, _, 255]) = v.paint else { return None };

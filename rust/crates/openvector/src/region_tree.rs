@@ -19,29 +19,32 @@ fn energy(p: Channels) -> f64 {
 }
 #[derive(Clone, Copy, Default)]
 struct SpatialMoments {
+    weight: f64,
     position: [f64; 2],
     covariance: [f64; 3],
     paint: [[f64; 3]; 2],
 }
 impl SpatialMoments {
-    fn sample(&mut self, x: usize, y: usize) {
+    fn sample(&mut self, x: usize, y: usize, weight: f64) {
+        self.weight += weight;
         let (x, y) = (x as f64, y as f64);
-        self.position[0] += x;
-        self.position[1] += y;
-        self.covariance[0] += x * x;
-        self.covariance[1] += x * y;
-        self.covariance[2] += y * y;
+        self.position[0] += weight * x;
+        self.position[1] += weight * y;
+        self.covariance[0] += weight * x * x;
+        self.covariance[1] += weight * x * y;
+        self.covariance[2] += weight * y * y;
     }
-    fn center(&mut self, n: usize) {
+    fn center(&mut self) {
         for (j, (a, b)) in [(0, 0), (0, 1), (1, 1)].into_iter().enumerate() {
-            self.covariance[j] -= self.position[a] * self.position[b] / n as f64;
+            self.covariance[j] -= self.position[a] * self.position[b] / self.weight;
         }
     }
     fn joined(a: &Node, b: &Node, weight: f64, paint: Channels) -> Self {
         let dxy: [f64; 2] = std::array::from_fn(|i| {
-            a.spatial.position[i] / a.n as f64 - b.spatial.position[i] / b.n as f64
+            a.spatial.position[i] / a.spatial.weight - b.spatial.position[i] / b.spatial.weight
         });
         Self {
+            weight: a.spatial.weight + b.spatial.weight,
             position: std::array::from_fn(|i| a.spatial.position[i] + b.spatial.position[i]),
             covariance: std::array::from_fn(|i| {
                 let (x, y) = [(0, 0), (0, 1), (1, 1)][i];
@@ -71,7 +74,7 @@ impl SpatialMoments {
         };
         let determinant = a * b - xy * xy;
         // Two columns of samples have this spread, whatever their length.
-        let unresolved = |spread: f64| prior.resolved && spread <= 0.25 * n as f64 * (1. + 1e-9);
+        let unresolved = |spread: f64| prior.resolved && spread <= 0.25 * self.weight * (1. + 1e-9);
         if unresolved(a) {
             return flat;
         }
@@ -197,8 +200,8 @@ impl Node {
     }
     fn joint(&self, b: &Self) -> (usize, Channels, f64, SpatialMoments) {
         let n = self.n + b.n;
-        let delta = std::array::from_fn(|i| self.sum[i] / self.n as f64 - b.sum[i] / b.n as f64);
-        let weight = self.n as f64 * b.n as f64 / n as f64;
+        let delta = std::array::from_fn(|i| self.sum[i] / self.spatial.weight - b.sum[i] / b.spatial.weight);
+        let weight = self.spatial.weight * b.spatial.weight / (self.spatial.weight + b.spatial.weight);
         (
             n,
             std::array::from_fn(|i| self.sum[i] + b.sum[i]),
@@ -311,11 +314,53 @@ fn enqueue(
         });
     }
 }
+/// Variance of rounding each channel to the nearest byte.
+pub(super) const BYTE_VARIANCE: f64 = 1. / 12.;
+
+pub(super) fn noise_variance(r: Raster<'_>) -> f64 {
+    // The diagonal Haar detail cancels affine ramps. Estimate the noise
+    // from the nonconstant 2-by-2 supports, including quantization variance.
+    let mut details = Vec::new();
+    for y in (1..r.height).step_by(2) {
+        for x in (1..r.width).step_by(2) {
+            let i = y * r.width + x;
+            let d: Channels = std::array::from_fn(|c| {
+                0.5 * (r.bgra[4 * i + c] as f64 + r.bgra[4 * (i - r.width - 1) + c] as f64
+                    - r.bgra[4 * (i - 1) + c] as f64
+                    - r.bgra[4 * (i - r.width) + c] as f64)
+            });
+            let e = energy(d) / 6.;
+            if e > 0. {
+                details.push(e);
+            }
+        }
+    }
+    let mid = details.len() / 2;
+    if details.is_empty() {
+        BYTE_VARIANCE
+    } else {
+        *details.select_nth_unstable_by(mid, f64::total_cmp).1 + BYTE_VARIANCE
+    }
+}
+
 pub(super) fn partition(
     r: Raster<'_>,
     progress: &mut impl FnMut(usize, usize) -> Result<(), String>,
 ) -> Result<Vec<i32>, String> {
+    partition_with_noise(r, None, progress)
+}
+
+pub(super) fn partition_with_noise(
+    r: Raster<'_>,
+    noise: Option<&crate::jpeg_partition::BlockNoise>,
+    progress: &mut impl FnMut(usize, usize) -> Result<(), String>,
+) -> Result<Vec<i32>, String> {
     let count = r.width * r.height;
+    // A block's shared rounding error cancels out of the diagonal
+    // detail. Weight the color and position moments by relative precision
+    // while still charging for every pixel the region must describe.
+    let noise_variance = noise.map_or_else(|| noise_variance(r), |grid| grid.variance);
+    let weight = |x, y| noise.map_or(1., |grid| grid.relative_precision(x, y));
     let mut labels = vec![usize::MAX; count];
     let mut nodes = Vec::new();
     // Collapse exact connected plateaus first. This cannot increase the
@@ -337,7 +382,7 @@ pub(super) fn partition(
         while let Some(i) = todo.pop() {
             n += 1;
             let x = i % r.width;
-            spatial.sample(x, i / r.width);
+            spatial.sample(x, i / r.width, weight(x, i / r.width));
             for j in [
                 (x > 0).then(|| i - 1),
                 (x + 1 < r.width).then_some(i + 1),
@@ -353,11 +398,11 @@ pub(super) fn partition(
                 }
             }
         }
-        spatial.center(n);
+        spatial.center();
         nodes.push(Node {
             spatial,
             n,
-            sum: std::array::from_fn(|c| ink[c] as f64 * n as f64),
+            sum: std::array::from_fn(|c| ink[c] as f64 * spatial.weight),
             ..Default::default()
         });
     }
@@ -381,34 +426,8 @@ pub(super) fn partition(
     };
     let mut parent: Vec<_> = (0..nodes.len()).collect();
     connect(&mut nodes, &parent);
-    // The diagonal Haar detail cancels affine ramps. Estimate the noise
-    // from the nonconstant 2-by-2 supports, including quantization variance.
-    let mut details = Vec::new();
-    for y in (1..r.height).step_by(2) {
-        for x in (1..r.width).step_by(2) {
-            let i = y * r.width + x;
-            let d: Channels = std::array::from_fn(|c| {
-                0.5 * (r.bgra[4 * i + c] as f64 + r.bgra[4 * (i - r.width - 1) + c] as f64
-                    - r.bgra[4 * (i - 1) + c] as f64
-                    - r.bgra[4 * (i - r.width) + c] as f64)
-            });
-            let e = energy(d) / 6.;
-            if e > 0. {
-                details.push(e);
-            }
-        }
-    }
-    let mid = details.len() / 2;
-    let variance = if details.is_empty() {
-        1. / 12.
-    } else {
-        *details.select_nth_unstable_by(mid, f64::total_cmp).1 + 1. / 12.
-    };
-    // A separately editable closed contour needs a paint and at least three
-    // vertices, each with two coordinates stored to a hundredth of a pixel.
-    drop(details);
     let mut prior = CodingCost {
-        noise_variance: variance,
+        noise_variance,
         // A new connected paint needs a grid seed and BGRA. Shared boundaries
         // are already charged in gain(). A ramp adds an endpoint RGB and axis.
         region_bits: 32. + libm::log2((r.width + 1) as f64 * (r.height + 1) as f64),
@@ -508,12 +527,12 @@ pub(super) fn partition(
         }
         for (p, &i) in labels.iter().enumerate().filter(|&(_, &i)| returned[i]) {
             nodes[i].n += 1;
-            nodes[i].spatial.sample(p % r.width, p / r.width);
-            nodes[i].sum = std::array::from_fn(|c| r.bgra[4 * p + c] as f64 * nodes[i].n as f64);
+            let (x, y) = (p % r.width, p / r.width);
+            nodes[i].spatial.sample(x, y, weight(x, y));
+            nodes[i].sum = std::array::from_fn(|c| r.bgra[4 * p + c] as f64 * nodes[i].spatial.weight);
         }
         for i in (0..nodes.len()).filter(|&i| returned[i]) {
-            let n = nodes[i].n;
-            nodes[i].spatial.center(n);
+            nodes[i].spatial.center();
         }
         connect(&mut nodes, &parent);
         cleanup_live = nodes.len() - merged;

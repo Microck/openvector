@@ -10,7 +10,8 @@ pub(crate) const CUTOUT_STYLE: &str = "<style>.openvector-cutouts path{mix-blend
 
 pub(crate) const ISOLATED_PAINTS: &str = r#"<g class="openvector-cutouts" style="isolation:isolate">"#;
 
-pub(crate) fn additive_cutouts(options: &VectorOutputOptions, geometry: &crate::contour_fitting::FittedGeometry) -> bool {
+/// Whether the fills of each paint level are disjoint, so that their shares of an edge pixel add up.
+pub fn additive_cutouts(options: &VectorOutputOptions, geometry: &crate::contour_fitting::FittedGeometry) -> bool {
     (options.shape_mode != 0 || geometry.layers.is_some()) && !options.thin_stroke && geometry.regions.len() > 1
 }
 

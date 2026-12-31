@@ -69,15 +69,15 @@ impl Span {
     }
 }
 
-fn mix(a: Point, b: Point, t: f64) -> Point {
+pub(super) fn mix(a: Point, b: Point, t: f64) -> Point {
     std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
 }
 
-fn flatten(points: [Point; 4]) -> [f64; 8] {
+pub(super) fn flatten(points: [Point; 4]) -> [f64; 8] {
     std::array::from_fn(|i| points[i / 2][i % 2])
 }
 
-fn split_at(points: [Point; 4], t: f64) -> [[Point; 4]; 2] {
+pub(super) fn split_at(points: [Point; 4], t: f64) -> [[Point; 4]; 2] {
     let a = mix(points[0], points[1], t);
     let b = mix(points[1], points[2], t);
     let c = mix(points[2], points[3], t);
@@ -87,7 +87,7 @@ fn split_at(points: [Point; 4], t: f64) -> [[Point; 4]; 2] {
     [[points[0], a, d, f], [f, e, c, points[3]]]
 }
 
-fn basis(t: f64) -> [f64; 4] {
+pub(super) fn basis(t: f64) -> [f64; 4] {
     let u = 1. - t;
     [u * u * u, 3. * t * u * u, 3. * t * t * u, t * t * t]
 }

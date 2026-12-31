@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::blend_solver::{EIGHT_DIRECTIONS,TWENTY_FOUR_DIRECTIONS,MAX_FIT_COLORS, collect_blend_indices_into,write_blend_sample,fit_prepared_blend_into,dot_float,BlendFit};
 use crate::region_data::{Raster,rebuild_connected_regions,repair_diagonal_map,palette_from_byte_colors};
 use crate::segmentation::{ProgressSink,ProgressUpdate,publish,counter,nonnegative,parameter};
+use crate::segmentation_state::PaintSelection;
 
 const CONTROL_NAMES:[&str;3]=["SubPixelSegmentation::self_weight_eps","SubPixelSegmentation::self_weight_penalty_low","SubPixelSegmentation::self_weight_penalty_high"];
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -200,9 +201,21 @@ impl SubpixelModel{
             if let Some(target)=best_target{self.apply_merge(source,target)?;merges+=1;}
         }Ok(merges)
     }
-    fn run_shadow_stage(&mut self,source:Raster<'_>,parameters:&Value,palette:Option<&[f32]>,sink:&mut Option<&mut ProgressSink<'_>>)->Result<(),String>{
+    fn run_shadow_stage(&mut self,source:Raster<'_>,parameters:&Value,palette:Option<&[f32]>,selection:PaintSelection,sink:&mut Option<&mut ProgressSink<'_>>)->Result<(),String>{
         self.members=None;
-        let transferred=if parameters["clusterColors"].as_bool()==Some(true)||palette.is_some(){let (colors,indices)=transfer_subpixel_palette(&self.state,palette);self.state.indices=rebuild_connected_regions(self.width,&self.bgra,&indices,None).0;Some(colors)}else{None};
+        let inks = palette.filter(|_| selection == PaintSelection::JpegPlateaus);
+        let mut ink_ids = Vec::new();
+        let transferred = if parameters["clusterColors"].as_bool() == Some(true) || palette.is_some() {
+            let (colors, indices) = transfer_subpixel_palette(&self.state, palette);
+            let (labels, statistics) = rebuild_connected_regions(self.width, &self.bgra, &indices, None);
+            if inks.is_some() {
+                // Disconnected pieces of the same ink now have different labels.
+                ink_ids.resize(statistics.len(), 0);
+                for (&label, &ink) in labels.iter().zip(&indices) { ink_ids[label as usize] = ink as usize; }
+            }
+            self.state.indices = labels;
+            Some(colors)
+        } else { None };
         self.neighborhood=Neighborhood::Eight;let cached=std::mem::take(&mut self.state.costs);
         {let mut forwarding=|phase,substep,count,update:ProgressUpdate<'_>|publish(sink,phase,substep,count,ProgressUpdate{indices:update.indices,counts:update.counts,color_indices:update.color_indices,palette:transferred.as_deref().or(update.palette),minimum_pixels:update.minimum_pixels});
         self.state=build(self.raster(),&self.state.indices,self.neighborhood,self.settings,Some(cached),&mut Some(&mut forwarding),Some(27))?;}
@@ -211,10 +224,207 @@ impl SubpixelModel{
         let regions:Vec<_>=self.state.regions.iter().map(|s|crate::shadow_classification::ShadowRegion{count:s.count,interior_count:s.interior_count,sums:s.sums,squares:s.squares,color:s.color,boundary:s.boundary.clone()}).collect();
         let gradient:Vec<f64>=gradients.gradient.iter().map(|&v|v as f64).collect();let blur_gradient:Vec<f64>=gradients.blur_gradient.iter().map(|&v|v as f64).collect();
         let features=crate::shadow_classification::measure_shadow_features(self.width,self.height,&self.bgra,&self.state.indices,&regions,&gradient,&blur_gradient,0.0).features;
-        emit(sink,30,3,&self.state.indices)?;let flags:Vec<u8>=features.iter().map(|f|crate::shadow_classification::classify_shadow_features(f) as u8).collect();emit(sink,30,4,&self.state.indices)?;emit(sink,31,0,&self.state.indices)?;emit(sink,31,1,&self.state.indices)?;
+        emit(sink,30,3,&self.state.indices)?;
+        let mut flags: Vec<u8> = features.iter().map(|f| crate::shadow_classification::classify_shadow_features(f) as u8).collect();
+        if let Some(inks) = inks && flags.contains(&1) {
+            let (drawn, _) = self.state.drawn_stripes(self.raster(), inks, |i| ink_ids[i], |i| flags[i] != 0);
+            for (flag, stripe) in flags.iter_mut().zip(drawn) {
+                if stripe { *flag = 0; }
+            }
+        }
+        emit(sink,30,4,&self.state.indices)?;emit(sink,31,0,&self.state.indices)?;emit(sink,31,1,&self.state.indices)?;
         self.state=refine_shadow_state_with_progress(self.raster(),&self.state,&features,&flags,parameters,parameters["shadowControl"].as_f64().unwrap() as i32,sink)?.state;Ok(())
     }
 }
+
+impl SubpixelRegion {
+    fn solid(&self) -> bool { self.interior_count * 2 > self.count }
+
+    // The boundary contains the pixels on both sides of each edge.
+    fn outside_count(&self) -> usize { self.boundary.len() - (self.count - self.interior_count) as usize }
+}
+
+impl SubpixelState {
+    /// A stripe and a soft edge can both pass through a third ink. Splitting
+    /// one blurred step into two smaller ones makes each look too sharp
+    /// for the contrast between the inks. Compare with the same ink where
+    /// it covers a large area and the edges are well separated. Return a
+    /// decision per region. If there are stripe candidates, also return
+    /// sums of squared measured and full color steps per ink at solid edges.
+    fn drawn_stripes(
+        &self, image: Raster<'_>, palette: &[f32], ink_id: impl Fn(usize) -> usize, consider: impl Fn(usize) -> bool,
+    ) -> (Vec<bool>, Vec<(f64, f64)>) {
+        let regions = &self.regions;
+        let labels = &self.indices;
+        let mut drawn: Vec<_> = regions.iter().enumerate().map(|(i, r)| {
+            consider(i) && !r.solid() && 2 * r.count as usize > r.outside_count()
+        }).collect();
+        if !drawn.contains(&true) { return (drawn, Vec::new()); }
+        let pixels = image.bgra.as_chunks::<4>().0;
+        let inks = palette.as_chunks::<4>().0;
+        // Compare the observed squared color step to the one a sharp
+        // transition between the assigned inks would have produced.
+        let contrast = |i: usize| {
+            let ink = ink_id(i);
+            let (mut measured, mut full) = (0., 0.);
+            let mut first = None;
+            let mut two_sides = false;
+            for &p in &regions[i].boundary {
+                if labels[p] as usize != i { continue; }
+                let mut sample = |q: usize| {
+                    let j = labels[q] as usize;
+                    if j == i || !regions[j].solid() { return; }
+                    let other = ink_id(j);
+                    two_sides |= *first.get_or_insert(other) != other;
+                    for c in 0..3 {
+                        measured += (f64::from(pixels[p][c]) - f64::from(pixels[q][c])).powi(2);
+                        full += f64::from(inks[ink][c] - inks[other][c]).powi(2);
+                    }
+                };
+                if p % image.width > 0 { sample(p - 1); }
+                if p % image.width + 1 < image.width { sample(p + 1); }
+                if p >= image.width { sample(p - image.width); }
+                if p + image.width < labels.len() { sample(p + image.width); }
+            }
+            (measured, full, two_sides)
+        };
+        let mut reference = vec![(0., 0.); inks.len()];
+        for i in 0..regions.len() {
+            if !regions[i].solid() { continue; }
+            let (measured, full, _) = contrast(i);
+            let entry = &mut reference[ink_id(i)];
+            entry.0 += measured;
+            entry.1 += full;
+        }
+        for (i, stripe) in drawn.iter_mut().enumerate() {
+            if !*stripe { continue; }
+            let (measured, full, two_sides) = contrast(i);
+            // Area divided by the average length of the two edges estimates
+            // width. Without an interior pixel the whole band could be a
+            // single row of mixtures, even on a diagonal.
+            let r = &regions[i];
+            let width = if r.interior_count == 0 { 1. } else { 2. * f64::from(r.count) / r.outside_count() as f64 };
+            let (other, scale) = reference[ink_id(i)];
+            *stripe = two_sides && measured * scale < other * full * width;
+        }
+        (drawn, reference)
+    }
+
+    /// Two solid fills can touch through a thin stripe, even at a single
+    /// diagonal. Close a break only if the entire contact supports the stripe.
+    pub(crate) fn close_stripe_breaks(&self, image: Raster<'_>, palette: &[f32], labels: &mut [i32]) {
+        let inks = palette.as_chunks::<4>().0;
+        if inks.len() < 3 { return; }
+        let pixels = image.bgra.as_chunks::<4>().0;
+        let ink = |i: usize| self.regions[i].color_index as usize;
+        let owner = |p: usize| self.indices[p] as usize;
+        // Shadow removal may have joined or split the original regions.
+        let (drawn, reference) = self.drawn_stripes(image, palette, ink, |i| self.regions[i].interior_count > 0);
+        if !drawn.contains(&true) { return; }
+
+        let (w, h) = (image.width, image.height);
+        let mut changes = Vec::new();
+        'face: for (id, face) in self.regions.iter().enumerate() {
+            if !face.solid() { continue; }
+            // Require one solid neighbor and one stripe ink covering most
+            // of the boundary. Several pieces may belong to the same stripe.
+            let (mut other, mut stripe) = (None, None);
+            let (mut verified, mut covered) = (false, 0);
+            for &p in &face.boundary {
+                let j = owner(p);
+                if j == id { continue; }
+                if self.regions[j].solid() {
+                    if *other.get_or_insert(j) != j { continue 'face; }
+                } else {
+                    if *stripe.get_or_insert(ink(j)) != ink(j) { continue 'face; }
+                    covered += 1;
+                    verified |= drawn[j];
+                }
+            }
+            let (Some(next), Some(band)) = (other, stripe) else { continue };
+            let (a, b) = (ink(id), ink(next));
+            if !verified || 2 * covered <= face.outside_count() || a == b || a == band || b == band { continue; }
+
+            let gain = |p: usize| {
+                let error = |k: usize| (0..3).map(|c| (f32::from(pixels[p][c]) - 255. * inks[k][c]).powi(2)).sum::<f32>();
+                error(a).min(error(b)) - error(band)
+            };
+            // A thin stroke can straddle two pixels. The less certain
+            // side may cost up to half a pixel of coverage in squared error.
+            let half_pixel_error = |fill: usize| {
+                (0..3).map(|k| (0.5 * 255. * (inks[band][k] - inks[fill][k])).powi(2)).sum::<f32>()
+            };
+            let (face_error, other_error) = (half_pixel_error(a), half_pixel_error(b));
+            let (measured, full) = reference[band];
+            let fill_contrast = (0..3).map(|k| f64::from(inks[a][k] - inks[b][k]).powi(2)).sum::<f64>();
+            let supported = |center: usize, vertical: bool, opposite_gain: f32| {
+                const RADIUS: usize = 2;
+                let (across, budget) = if owner(center) == id { (next, other_error) } else { (id, face_error) };
+                if opposite_gain >= -budget { return true; }
+                let (x, y) = (center % w, center / w);
+                let mut seen = [false; 2 * RADIUS + 1];
+                let mut excess = 0.;
+                let mut step = 0.;
+                for row in y.saturating_sub(RADIUS)..=(y + RADIUS).min(h - 1) {
+                    for col in x.saturating_sub(RADIUS)..=(x + RADIUS).min(w - 1) {
+                        let p = row * w + col;
+                        let adjacent = x.abs_diff(col) + y.abs_diff(row) == 1;
+                        if adjacent {
+                            for (&sample, &middle) in pixels[p][..3].iter().zip(&pixels[center]) {
+                                step += (f64::from(sample) - f64::from(middle)).powi(2);
+                            }
+                        }
+                        let region = owner(p);
+                        if ink(region) == band { continue; }
+                        let improvement = gain(p);
+                        // Neighbors across a stair step can share their
+                        // allowance. A good match costs zero, never less.
+                        if adjacent && region == across {
+                            excess += (-improvement).max(0.) - budget;
+                        }
+                        // A single row of mixtures can look like ink. Require
+                        // two samples across it, ignoring the intact ends.
+                        if improvement <= 0. { continue; }
+                        let i = if vertical { col + RADIUS - x } else { row + RADIUS - y };
+                        if seen[i] { return true; }
+                        seen[i] = true;
+                    }
+                }
+                // Share only if the local gradient is weaker than a direct
+                // edge between the fills at the measured sharpness of this ink.
+                // Each axis contributes a forward and a backward difference.
+                excess <= 0. && 0.5 * step * full < measured * fill_contrast
+            };
+            changes.clear();
+            for &p in &face.boundary {
+                if owner(p) != next { continue; }
+                let (x, y) = (p % w, p / w);
+                let u = gain(p);
+                for row in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                    for col in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                        let q = row * w + col;
+                        let j = owner(q);
+                        if j != id {
+                            if j != next && ink(j) != band { continue 'face; }
+                            continue;
+                        }
+                        let v = gain(q);
+                        let pick = if u == v { p.min(q) } else if u > v { p } else { q };
+                        if x == col || y == row {
+                            if u.max(v) <= 0. || !supported(pick, x == col, u.min(v)) { continue 'face; }
+                        } else if u.max(v) <= 0. && (gain(y * w + col) <= 0. || gain(row * w + x) <= 0.) {
+                            // On a diagonal both intervening samples can supply the stripe.
+                            continue 'face;
+                        }
+                        changes.push(pick);
+                    }
+                }
+            }
+            for &p in &changes { labels[p] = band as i32; }
+        }
+    }
+}
+
 fn optimize_model(r:Raster<'_>,labels:&[i32],p:&Value,sink:&mut Option<&mut ProgressSink<'_>>)->Result<SubpixelModel,String>{
     let lambda=parameter(p,"SubPixelSegmenter::lambda_f")?;let wide=match p["SubPixelSegmenter::use_connected_24_iteration"].as_f64(){Some(0.0)=>false,Some(1.0)=>true,_=>return Err("SubPixelSegmenter::use_connected_24_iteration must be 0 or 1.".into())};
     if p.get("clusterColors").is_some_and(|v|!v.is_boolean()){return Err("clusterColors must be a boolean when supplied.".into());}
@@ -234,12 +444,18 @@ fn optimize_model(r:Raster<'_>,labels:&[i32],p:&Value,sink:&mut Option<&mut Prog
 fn select_colors(model:&mut SubpixelModel,p:&Value,palette:Option<&[f32]>,sink:&mut Option<&mut ProgressSink<'_>>)->Result<(),String>{if p["clusterColors"].as_bool()==Some(true)||palette.is_some(){model.select_with_progress(p["SubPixelSegmenter::color_cluster_margin"].as_f64().unwrap_or(f64::NAN),sink,Some(46))?;}if let Some(palette)=palette{model.project_colors(palette,0);}Ok(())}
 pub fn optimize_subpixel(r:Raster<'_>,labels:&[i32],parameters:&Value,palette:Option<&[f32]>)->Result<SubpixelState,String>{if let Some(palette)=palette{crate::segmentation::validate_palette(palette)?;}let mut model=optimize_model(r,labels,parameters,&mut None)?;select_colors(&mut model,parameters,palette,&mut None)?;Ok(model.into_snapshot())}
 pub fn segment_subpixel_state(r:Raster<'_>,source:Raster<'_>,labels:&[i32],parameters:&Value,palette:Option<&[f32]>,sink:&mut Option<&mut ProgressSink<'_>>)->Result<SubpixelState,String>{
+    segment_with_paints(r,source,labels,parameters,palette,PaintSelection::Configured,sink)
+}
+pub(crate) fn segment_with_paints(
+    r: Raster<'_>, source: Raster<'_>, labels: &[i32], parameters: &Value, palette: Option<&[f32]>,
+    selection: PaintSelection, sink: &mut Option<&mut ProgressSink<'_>>,
+) -> Result<SubpixelState, String> {
     if let Some(palette)=palette{crate::segmentation::validate_palette(palette)?;}
     if parameters.get("shadowing").is_some_and(|v|!v.is_boolean()){return Err("shadowing must be a boolean when supplied.".into());}
     let shadow=parameters["shadowing"].as_bool()==Some(true);
     if shadow{let control=parameters["shadowControl"].as_f64().unwrap_or(f64::NAN);if !control.is_finite()||control.fract()!=0.0||control<i32::MIN as f64||control>i32::MAX as f64{return Err("Enabled shadowing requires an explicit int32 shadowControl.".into());}if r.width<2||r.height<2{return Err("Shadowing requires a prepared image of at least 2 by 2.".into());}}
     let mut model=optimize_model(r,labels,parameters,sink)?;
-    if shadow{if let Some(palette)=palette{model.project_colors(palette,0);}else if parameters["clusterColors"].as_bool()==Some(true){model.select_with_progress(parameters["SubPixelSegmenter::color_cluster_margin"].as_f64().unwrap_or(f64::NAN),sink,Some(26))?;}model.run_shadow_stage(source,parameters,palette,sink)?;}
+    if shadow{if let Some(palette)=palette{model.project_colors(palette,0);}else if parameters["clusterColors"].as_bool()==Some(true){model.select_with_progress(parameters["SubPixelSegmenter::color_cluster_margin"].as_f64().unwrap_or(f64::NAN),sink,Some(26))?;}model.run_shadow_stage(source,parameters,palette,selection,sink)?;}
     select_colors(&mut model,parameters,palette,sink)?;Ok(model.into_snapshot())
 }
 pub fn transfer_subpixel_palette(state:&SubpixelState,supplied:Option<&[f32]>)->(Vec<f32>,Vec<i32>){
@@ -264,6 +480,88 @@ fn refine_shadow_state_with_progress(r:Raster<'_>,prepared:&SubpixelState,featur
     for &region in &shadow{if crate::shadow_classification::accept_shadow_features(&measured[region],control){accepted[region]=1;}else{for &pixel in &pixels_by_region[region]{indices[pixel]=region as i32;}}}
     emit(sink,42,2,&indices)?;let connected=rebuild_connected_regions(r.width,r.bgra,&indices,None).0;let state=build(r,&connected,Neighborhood::Eight,settings,None,sink,Some(43))?;
     Ok(ShadowRefinement{state,features:measured,accepted,assignments,before:Some(before),after:Some(after)})
+}
+
+#[test]
+fn one_row_of_mixed_pixels_is_not_a_bridge_across_a_cut() {
+    // Paper, a dark rectangle and a midtone used for both its border and the inner square.
+    // The labels have a break in the top border. Vary how the two fills
+    // meet there, keeping the intact stripe on either side unchanged.
+    let (paper, face, border) = (0, 1, 2);
+    let colors = [230, 30, 130].map(|v| [v, v, v, 255]);
+    let (palette, _) = palette_from_byte_colors(&colors);
+    let with_cut = |start, end| {
+        let at = |x, y| {
+            if !(5..43).contains(&x) || !(5..43).contains(&y) {
+                paper
+            } else if y < 8 && (start..end).contains(&x) {
+                face
+            } else if !(8..40).contains(&x) || !(8..40).contains(&y) || (16..32).contains(&x) && (16..32).contains(&y) {
+                border
+            } else {
+                face
+            }
+        };
+        (0..48 * 48).map(|p| at(p % 48, p / 48)).collect::<Vec<_>>()
+    };
+    let repair = |labels: &[i32], pixels: &[[u8; 4]]| {
+        let image = Raster { width: 48, height: 48, bgra: pixels.as_flattened() };
+        let mut state = build(image, labels, Neighborhood::Eight, [0.1, 0.5, 0.5], None, &mut None, None).unwrap();
+        for (&region, &ink) in state.indices.iter().zip(labels) {
+            state.regions[region as usize].color_index = ink;
+        }
+        let mut repaired = labels.to_vec();
+        state.close_stripe_breaks(image, &palette, &mut repaired);
+        repaired
+    };
+    for (start, end) in [(19, 29), (22, 26), (23, 24)] {
+        let labels = with_cut(start, end);
+        for (rows, expected) in [
+            ([230, 130, 30], face),   // One row of mixed pixels.
+            ([230, 130, 130], border), // Two full rows of ink.
+            ([190, 90, 30], border),  // A stroke split 40/60 across the contact.
+            ([200, 105, 30], face),   // A blurred edge with little support on the paper.
+        ] {
+            let mut pixels: Vec<_> = labels.iter().map(|&i| colors[i as usize]).collect();
+            for (y, shade) in (4..).zip(rows) {
+                pixels[48 * y + start..48 * y + end].fill([shade, shade, shade, 255]);
+            }
+            let repaired = repair(&labels, &pixels);
+            assert_eq!(&repaired[5 * 48 + start..5 * 48 + end], vec![expected; end - start],
+                "cut {start}..{end}, shades {rows:?}");
+        }
+    }
+
+    // At a stair step the same pixel touches the paper above and to the right.
+    // Either side can have slightly less ink, but one clear gap still matters.
+    let mut labels = with_cut(23, 24);
+    let tip = 5 * 48 + 23;
+    labels[tip + 1] = paper;
+    for (above, right, expected) in [(194, 190, border), (190, 194, border), (208, 175, face)] {
+        let mut pixels: Vec<_> = labels.iter().map(|&i| colors[i as usize]).collect();
+        pixels[tip] = colors[border as usize];
+        pixels[tip - 48] = [above, above, above, 255];
+        pixels[tip + 1] = [right, right, right, 255];
+        assert_eq!(repair(&labels, &pixels)[tip], expected, "step {above}, {right}");
+    }
+
+    // Sample the same step in a drawing with softer edges. Mix each
+    // boundary pixel with one third of the opposite color. A direct
+    // edge can now account for the two unequal samples at the tip.
+    let mut soft: Vec<_> = labels.iter().map(|&i| colors[i as usize]).collect();
+    let gray = |p: usize| u16::from(colors[labels[p] as usize][0]);
+    for p in 48..47 * 48 {
+        if let Some(q) = [p - 48, p + 48, p - 1, p + 1].into_iter().find(|&q| labels[q] != labels[p]) {
+            let v = ((2 * gray(p) + gray(q)) / 3) as u8;
+            soft[p] = [v, v, v, 255];
+        }
+    }
+    soft[tip] = colors[border as usize];
+    soft[tip + 1] = [190, 190, 190, 255];
+    for (above, expected) in [(194, face), (190, border)] {
+        soft[tip - 48] = [above, above, above, 255];
+        assert_eq!(repair(&labels, &soft)[tip], expected, "soft edge {above}");
+    }
 }
 
 #[cfg(test)]

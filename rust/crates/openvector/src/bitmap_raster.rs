@@ -447,7 +447,7 @@ mod tests {
         paints.insert(0, RegionPaint {
             geometry: GradientGeometry::Linear { ends: [[0.0, 0.0], [4.0, 0.0]] },
             colors: [[0, 0, 0], [255, 0, 0]],
-            middle: None,
+            middle: vec![],
         });
         let scene = BitmapScene {
             geometry: &geometry,

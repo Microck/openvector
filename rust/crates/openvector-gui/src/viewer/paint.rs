@@ -1,4 +1,5 @@
 use std::sync::{Arc, Weak, mpsc};
+use openvector::paint_layers::{Shade, ShadePaint, Surface};
 use openvector::region_gradient::{GradientGeometry, RegionPaint, RegionPaints};
 use gpui::{Background, linear_gradient, linear_color_stop,Bounds, Pixels, PathBuilder, Window, point, px, rgba};
 use openvector::{fitting::FitNode, vector_output::{VectorOutputInput, VectorOutputError, VectorWriter, read_vector_output, walk_vector_output}};
@@ -14,14 +15,45 @@ pub struct Shape {
     pub segments: Vec<Segment>,
     pub gradient: Option<Box<RegionPaint>>,
 }
+impl Shape {
+    fn shade(&self) -> Shade {
+        let [r, g, b, a] = self.color.to_be_bytes();
+        let paint = match &self.gradient {
+            Some(p) => ShadePaint::Gradient(p.gradient(a)),
+            None => ShadePaint::Solid([b, g, r, a]),
+        };
+        let grid = |v: f64| (v * Surface::UNITS_PER_PIXEL).round() as i64;
+        let mut rings = Vec::new();
+        let mut ring = Vec::new();
+        let mut at = [0.; 2];
+        for segment in &self.segments {
+            match *segment {
+                Segment::Move(x, y) => at = [x, y],
+                Segment::Line(x, y) => {
+                    ring.push([at[0], at[1], x, y, x, y].map(grid));
+                    at = [x, y];
+                }
+                Segment::Cubic(p) => {
+                    ring.push(p.map(grid));
+                    at = [p[4], p[5]];
+                }
+                Segment::Close => rings.push(std::mem::take(&mut ring)),
+            }
+        }
+        Shade { rings, paint }
+    }
+}
 #[derive(Default, Clone, Debug)]
 pub struct Scene {
     pub shapes: Vec<Shape>,
-    surface: Option<openvector::paint_layers::Surface>,
+    surface: Option<Surface>,
+    /// The first shape of each paint level whose fills add up, like the groups in the SVG.
+    levels: Vec<usize>,
 }
 
 struct SceneWriter<'a> {
     scene: Scene,
+    partition: bool,
     paints: Option<&'a RegionPaints>,
     include_transparent: bool,
 }
@@ -45,11 +77,19 @@ impl Scene {
                 segments.push(Segment::Close);
                 shapes.push(Shape { color: 0x000000ff, segments, gradient: None });
             });
-            return Ok(Self { shapes, surface: Some(surface.clone()) });
+            return Ok(Self { shapes, surface: Some(surface.clone()), ..Self::default() });
         }
-        let mut writer = SceneWriter { scene: Self::default(), paints, include_transparent };
+        let partition = paints.is_some_and(|p| !p.is_empty()) && openvector::svg::additive_cutouts(&options, input.geometry);
+        let mut writer = SceneWriter { scene: Self::default(), partition, paints, include_transparent };
         walk_vector_output(input.geometry, &options, &mut writer)?;
-        Ok(writer.scene)
+        let mut scene = writer.scene;
+        // GPUI's radial fills have circular axes and two stops. Composite the whole
+        // stack in the engine so that an oval keeps its place under later shapes.
+        if scene.shapes.iter().any(|s| matches!(s.gradient.as_deref().map(|p| p.geometry), Some(GradientGeometry::Oval { .. }))) {
+            scene.surface = Some(Surface::try_from(scene.shapes.iter().map(Shape::shade).collect::<Vec<_>>())
+                .map_err(|why| VectorOutputError(why.into()))?);
+        }
+        Ok(scene)
     }
     pub fn paint(&self, bounds: Bounds<Pixels>, view: &ViewerView, paths: bool, outline: bool, window: &mut Window) {
         let at = |x: f64, y: f64| point(bounds.origin.x + px((view.origin.x + x * view.zoom) as f32),
@@ -86,6 +126,7 @@ impl Scene {
                             GradientGeometry::Linear { ends } => linear_path_gradient(paint, shape.color as u8, ends.map(|[x,y]| at(x,y)), clip),
                             GradientGeometry::Radial { center: [x,y], radii } =>
                                 radial_path_gradient(paint, shape.color as u8, at(x,y), radii, view.zoom, clip),
+                            GradientGeometry::Oval { .. } => unreachable!("the surface already includes every fill"),
                         };
                         window.paint_path(path, background);
                     }
@@ -100,13 +141,18 @@ impl Scene {
 impl VectorWriter for SceneWriter<'_> {
     type Error = VectorOutputError;
     fn accept_color(&mut self, bgra: &[u8; 4]) -> bool { self.include_transparent || bgra[3] != 0 }
+    fn begin_paints(&mut self) -> Result<(), Self::Error> { self.next_paint_level() }
+    fn next_paint_level(&mut self) -> Result<(), Self::Error> {
+        if self.partition { self.scene.levels.push(self.scene.shapes.len()); }
+        Ok(())
+    }
     fn begin_shape(&mut self, bgra: &[u8; 4], _: bool) -> Result<(), Self::Error> {
         self.scene.shapes.push(Shape { color: u32::from_be_bytes([bgra[2], bgra[1], bgra[0], bgra[3]]), segments: Vec::new(), gradient: None });
         Ok(())
     }
     fn begin_region(&mut self, region: usize, bgra: &[u8; 4], holes: bool) -> Result<(), Self::Error> {
         self.begin_shape(bgra, holes)?;
-        self.scene.shapes.last_mut().unwrap().gradient = self.paints.and_then(|p| p.get(&region)).copied().map(Box::new);
+        self.scene.shapes.last_mut().unwrap().gradient = self.paints.and_then(|p| p.get(&region)).cloned().map(Box::new);
         Ok(())
     }
     fn end_shape(&mut self, _: &[u8; 4], _: bool) -> Result<(), Self::Error> {
@@ -149,7 +195,7 @@ fn linear_path_gradient(paint: &RegionPaint, alpha: u8, ends: [gpui::Point<Pixel
         paint_stop(paint.colors[i], alpha,t)
     });
     let gradient = linear_gradient(angle, stops[0], stops[1]);
-    match paint.middle {
+    match paint.middle.first().copied() {
         Some((offset, rgb)) => gradient.with_middle_stop(rgba(u32::from_be_bytes([rgb[0], rgb[1], rgb[2], alpha])), offset as f32),
         None => gradient,
     }
@@ -241,7 +287,8 @@ impl Painter {
     fn draw(scene: &Arc<Scene>, crop: Crop) -> Result<Picture, String> {
         let surface = scene.surface.as_ref().expect("only surfaces are requested");
         let [width, height] = crop.size;
-        let pixels = surface.render(width, height, crop.zoom, crop.offset).map_err(|error| error.to_string())?;
+        let pixels = surface.render_levels(&scene.levels, width, height, crop.zoom, crop.offset)
+            .map_err(|error| error.to_string())?;
         let image = crate::jobs::Bitmap { width: width as usize, height: height as usize, bgra: pixels.bgra }
             .into_render_image();
         Ok(Picture { scene: Arc::downgrade(scene), crop, image })
@@ -357,7 +404,91 @@ impl SurfaceView {
 mod surface_tests {
     use super::super::geometry::{Point, Size};
     use super::*;
-    use openvector::paint_layers::{Axis, Gradient, Shade, ShadePaint, Surface};
+    use openvector::paint_layers::{Axis, Gradient};
+
+    #[test]
+    fn oblique_shadow_keeps_its_stops_and_axes_in_the_viewer() {
+        use openvector::contour_fitting::{FitRegion, FittedGeometry};
+        let geometry = FittedGeometry {
+            layers: None,
+            cubic_storage_slots: 0,
+            cubics: vec![],
+            nodes: [[0., 0.], [24., 0.], [24., 16.], [0., 16.]].map(|[x, y]| FitNode { x, y, kind: 0, cubic: -1 }).to_vec(),
+            regions: vec![FitRegion {
+                bgra: [128, 128, 128, 255], pixel_count: 384, color_index: 0, parent: -1,
+                contour: vec![0, 1, 2, 3], boundary: vec![],
+                edges: (0..4).map(|i| [i, 0, -1, i, (i + 1) % 4, i, (i + 1) % 4]).collect(),
+            }],
+        };
+        let input = VectorOutputInput::new(&geometry, 24, 16);
+        let paint = RegionPaint {
+            geometry: GradientGeometry::Oval { disk: [8., 0., 4., 4., 10.5, 6.5] },
+            colors: [[10, 20, 30], [240, 245, 250]],
+            middle: vec![(0.25, [40, 50, 60]), (0.5, [160, 170, 180])],
+        };
+        let scene = Scene::from_output(&input, &RegionPaints::from([(0, paint)])).unwrap();
+        let raster = scene.surface.unwrap().render(24, 16, 1., [0., 0.]).unwrap();
+        let pixel = |x: usize, y: usize| &raster.bgra[4 * (24 * y + x)..][..4];
+        assert_eq!(pixel(10, 6), [30, 20, 10, 255]);
+        assert_eq!(pixel(12, 6), [60, 50, 40, 255]);
+        assert_eq!(pixel(12, 8), [180, 170, 160, 255]);
+        assert_eq!(pixel(19, 6), [250, 245, 240, 255]);
+    }
+
+    #[test]
+    fn adjoining_fills_do_not_show_the_gradient_underneath() {
+        use openvector::contour_fitting::{FitRegion, FittedGeometry};
+        use openvector::paint_layers::{LayerPlan, PaintLayer, PaintSupport};
+        let (left, right) = ([0, 0, 180, 255], [0, 180, 0, 255]);
+        let face = |bgra, parent, corners: [usize; 4], others: [i64; 4]| FitRegion {
+            bgra, pixel_count: 1, color_index: 0, parent, contour: corners.to_vec(), boundary: vec![],
+            edges: (0..4).map(|i| {
+                let next = (i + 1) % 4;
+                [i as i64, 0, others[i], corners[i] as i64, corners[next] as i64, i as i64, next as i64]
+            }).collect(),
+        };
+        let nodes = [[0., 0.], [24., 0.], [24., 16.], [0., 16.], [4.5, 2.], [9.3, 2.], [20., 2.], [20., 14.], [13.6, 14.], [4.5, 14.]];
+        let geometry = FittedGeometry {
+            layers: Some(LayerPlan {
+                stack: vec![PaintLayer { region: 0, support: PaintSupport::Outline, covers: vec![1, 2] }],
+                surface: None,
+            }),
+            cubic_storage_slots: 0,
+            cubics: vec![],
+            nodes: nodes.map(|[x, y]| FitNode { x, y, kind: 0, cubic: -1 }).to_vec(),
+            regions: vec![
+                face([255; 4], -1, [0, 1, 2, 3], [-1; 4]),
+                face(left, 0, [4, 5, 8, 9], [0, 2, 0, 0]),
+                face(right, 0, [5, 6, 7, 8], [0, 0, 0, 1]),
+            ],
+        };
+        let page = RegionPaint {
+            geometry: GradientGeometry::Oval { disk: [40., 0., 4., 30., 12., 8.] },
+            colors: [[255; 3], [190; 3]],
+            middle: vec![],
+        };
+        let input = VectorOutputInput::new(&geometry, 24, 16);
+        let scene = Arc::new(Scene::from_output(&input, &RegionPaints::from([(0, page)])).unwrap());
+        for zoom in [1_f64, 2.75] {
+            let size = [24., 16.].map(|v: f64| (v * zoom).ceil() as i64);
+            let crop = Crop { size, offset: [0.; 2], scale: 1., zoom };
+            let picture = Painter::draw(&scene, crop).unwrap();
+            let pixels = picture.image.as_bytes(0).unwrap().as_chunks::<4>().0;
+            // The two fills are red and green. Any blue here comes from the page below.
+            for y in (2. * zoom).ceil() as i64..(14. * zoom).floor() as i64 {
+                for x in (5. * zoom).ceil() as i64..(20. * zoom).floor() as i64 {
+                    let pixel = pixels[(y * size[0] + x) as usize];
+                    let [blue, green, red, alpha] = pixel;
+                    assert!(blue <= 2 && alpha == 255, "zoom {zoom}, pixel {x}, {y}: {pixel:?}");
+                    assert!((u16::from(green) + u16::from(red)).abs_diff(180) <= 2, "{pixel:?}");
+                }
+            }
+        }
+        // The outside edge still blends with the page underneath.
+        let picture = Painter::draw(&scene, Crop { size: [24, 16], offset: [0.; 2], scale: 1., zoom: 1. }).unwrap();
+        let edge = picture.image.as_bytes(0).unwrap().as_chunks::<4>().0[8 * 24 + 4];
+        assert!((115..=125).contains(&edge[0]) && edge[1] == edge[0] && edge[2] > 200 && edge[3] == 255, "{edge:?}");
+    }
 
     /// A 200 x 100 page with a horizontal ramp and a disc whose edge crosses pixels.
     fn scene() -> Arc<Scene> {
@@ -374,7 +505,7 @@ mod surface_tests {
             },
         ])
         .unwrap();
-        Arc::new(Scene { shapes: vec![], surface: Some(surface) })
+        Arc::new(Scene { surface: Some(surface), ..Default::default() })
     }
     fn view(zoom: f64, x: f64, y: f64) -> ViewerView {
         ViewerView {

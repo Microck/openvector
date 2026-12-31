@@ -1,6 +1,9 @@
 //! Estimate a local paint dictionary and its active shared boundaries together.
 use crate::region_data::{Raster, palette_from_byte_colors};
 use std::collections::BTreeMap;
+#[path = "jpeg-edges.rs"]
+pub(crate) mod jpeg_edges;
+
 type Ink = [u8; 4];
 type Vector = [f64; 4];
 
@@ -150,12 +153,30 @@ impl Ramp {
         }
     }
 
+    fn plane_determinant(&self) -> Option<f64> {
+        let [xx, xy, yy] = self.spread;
+        let determinant = xx * yy - xy * xy;
+        (determinant > xx * yy * 1e-9).then_some(determinant)
+    }
+
+    /// Samples along a single line cannot predict the paint off that line.
+    fn plane(&self) -> Option<impl Fn([f64; 2]) -> Vector> {
+        let determinant = self.plane_determinant()?;
+        let [xx, xy, yy] = self.spread;
+        let [u, v] = self.slope;
+        Some(move |[x, y]: [f64; 2]| {
+            let (x, y) = (x - self.position[0], y - self.position[1]);
+            std::array::from_fn(|k| {
+                self.color[k] + ((yy * x - xy * y) * u[k] + (xx * y - xy * x) * v[k]) / determinant
+            })
+        })
+    }
+
     /// The squared error that the best linear ramp leaves.
     fn error(&self) -> f64 {
         let [xx, xy, yy] = self.spread;
         let [u, v] = self.slope;
-        let determinant = xx * yy - xy * xy;
-        let explained = if determinant > xx * yy * 1e-9 {
+        let explained = if let Some(determinant) = self.plane_determinant() {
             (yy * inner(u, u) - 2. * xy * inner(u, v) + xx * inner(v, v)) / determinant
         } else if xx + yy > 0. {
             // All samples lie on one line.
@@ -212,6 +233,7 @@ pub(super) fn fit(
     labels: &[i32],
     lines: &BTreeMap<usize, Vector>,
     seeds: Option<&[f32]>,
+    noise_limit: Option<f64>,
 ) -> (Vec<f32>, Vec<i32>) {
     let n = labels.iter().copied().max().unwrap_or(0) as usize + 1;
     let mut regions: Vec<Region> = (0..n).map(|_| Region::default()).collect();
@@ -354,8 +376,12 @@ pub(super) fn fit(
                 std::array::from_fn(|c| r.source[c] + r.diagonal * rhs[c]),
             );
     }
+    // A single ink cannot show a gradient. Counting the whole slope as
+    // noise would make it too cheap to erase narrow marks elsewhere.
+    let variance = error.max(0.) / (6. * information);
+    let variance = noise_limit.map_or(variance, |limit| variance.min(limit));
     // Likelihood cost of an extra bit under the measured reconstruction noise.
-    let bit_cost = 2. * std::f64::consts::LN_2 * (error.max(0.) / (6. * information) + 1. / 12.);
+    let bit_cost = 2. * std::f64::consts::LN_2 * (variance + 1. / 12.);
     loop {
         let mut changes = 0;
         for (i, r) in regions.iter().enumerate() {
@@ -998,6 +1024,14 @@ fn remove_wedges(
     }
 }
 
+fn root(parent: &mut [usize], mut i: usize) -> usize {
+    while i != parent[i] {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
 /// Join samples of one paint that meet only at a corner. A region needs shared sides, so
 /// a line one sample wide would fall apart into dots along a diagonal. Where two separate
 /// pieces meet, a sample beside the corner that holds some of that paint joins them. The curve fit then finds the
@@ -1011,13 +1045,6 @@ pub(super) fn join_corners(r: Raster<'_>, labels: &mut [i32], colors: &[f32]) {
         std::array::from_fn(|c| (f64::from(colors[4 * k as usize + c]) * 255.).round())
     };
     let color = |p: usize| -> Vector { std::array::from_fn(|c| f64::from(r.bgra[4 * p + c])) };
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while i != parent[i] {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
     // Which piece each sample belongs to, and which pieces hold together.
     let mut piece: Vec<usize> = (0..labels.len()).collect();
     let mut parent = piece.clone();
@@ -2114,12 +2141,23 @@ mod tests {
     }
 
     #[test]
+    fn a_diagonal_strip_does_not_predict_color_across_a_gap() {
+        // The missing sample makes the determinant slightly positive by rounding.
+        let mut ramp = Ramp::default();
+        for n in (0..67).filter(|&n| n != 5) {
+            let x = f64::from(n);
+            ramp = ramp.join(Ramp { n: 1., position: [x, 3. * x], color: [x; 4], ..Default::default() });
+        }
+        assert!(ramp.plane().is_none());
+    }
+
+    #[test]
     fn ramps_that_meet_at_a_step_keep_their_border() {
         // Both halves rise from 60 to 165, so their mean colors are equal.
         let bgra = gray(32, 16, |x, _| 60 + 7 * (x % 16) as u8);
         let labels: Vec<i32> = (0..32 * 16).map(|p| i32::from(p % 32 >= 16)).collect();
         let raster = Raster { bgra: &bgra, width: 32, height: 16 };
-        let (_, fitted) = fit(raster, &labels, &BTreeMap::new(), None);
+        let (_, fitted) = fit(raster, &labels, &BTreeMap::new(), None, None);
         assert_ne!(fitted[15], fitted[16]);
     }
 
@@ -2161,7 +2199,7 @@ mod tests {
         let bgra = gray(32, 16, shade);
         let labels: Vec<i32> = (0..32 * 16).map(|p| i32::from(p % 32 >= 16)).collect();
         let raster = Raster { bgra: &bgra, width: 32, height: 16 };
-        let (_, fitted) = fit(raster, &labels, &BTreeMap::new(), None);
+        let (_, fitted) = fit(raster, &labels, &BTreeMap::new(), None, None);
         assert_ne!(fitted[15], fitted[16]);
     }
 
@@ -2592,7 +2630,7 @@ mod tests {
         let raster = Raster { bgra: &bgra, width, height };
         let mut labels = crate::region_tree::partition(raster, &mut |_, _| Ok(())).unwrap();
         let lines = remove_mixtures(raster, &mut labels);
-        let (colors, labels) = fit(raster, &labels, &lines, None);
+        let (colors, labels) = fit(raster, &labels, &lines, None, None);
         let rows = |k: i32| labels.chunks(width).filter(|row| row.contains(&k)).count();
         let near = |k: usize| (0..4).all(|c| (255. * f64::from(colors[4 * k + c]) - line[c]).abs() <= 6.);
         let all = labels.iter().collect::<std::collections::BTreeSet<_>>().len();
@@ -2637,7 +2675,7 @@ mod tests {
         let raster = Raster { bgra: &bgra, width, height };
         let mut labels = crate::region_tree::partition(raster, &mut |_, _| Ok(())).unwrap();
         let lines = remove_mixtures(raster, &mut labels);
-        fit(raster, &labels, &lines, None).1
+        fit(raster, &labels, &lines, None, None).1
     }
 
     #[test]
@@ -2817,7 +2855,7 @@ mod tests {
             let raster = Raster { bgra: &bgra, width, height };
             let mut labels = crate::region_tree::partition(raster, &mut |_, _| Ok(())).unwrap();
             let lines = remove_mixtures(raster, &mut labels);
-            let (colors, labels) = fit(raster, &labels, &lines, None);
+            let (colors, labels) = fit(raster, &labels, &lines, None, None);
             // The middle of the dash, five pixels from the outline.
             let k = labels[15 * width + (10. + shift + 6. * 0.866) as usize] as usize;
             let paint = [0, 1, 2].map(|c| 255. * colors[4 * k + c]);

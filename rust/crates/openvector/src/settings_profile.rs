@@ -93,7 +93,7 @@ fn run_profile(document:&mut crate::image_document::ImageDocument,mut profile:Se
     let mut runtime=runtime.clone();let mut did_work=std::collections::BTreeMap::new();
     if let Some((lower,upper))=bounds{
         let mut controls=Value::Object(profile.settings.to_json());controls["lower"]=json!(lower);controls["upper"]=json!(upper);
-        let task=document.run_task("palette",&controls,on_progress.as_mut().map(|o|&mut **o as &mut crate::image_document::DocumentObserver))?;did_work.insert("palette".into(),task.did_work);
+        let task=document.analyze_palette_for_output(&controls, on_progress.as_deref_mut())?;did_work.insert("palette".into(),task.did_work);
         let mut chosen=lower as usize;for count in lower as usize+1..=upper as usize{if task.state.scores[count]<task.state.scores[chosen]{chosen=count}}
         let palette=task.state.palettes[chosen].chunks_exact(4).flat_map(|c|c.iter().rev().map(|v|*v as f64)).collect();
         let mut color_count=profile.color_count as f64;let mut palette_count=profile.palette_color_count as f64;
