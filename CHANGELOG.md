@@ -16,6 +16,7 @@ Dates are the GitHub release publication dates in UTC.
 ### Fixed
 
 - Keep pencil edits when Basic mode reuses the same two-color palette.
+- Keep editor colors correct when returning to Basic after analyzing another palette or cancelling a saved profile.
 - Match the desktop preview of oval gradients to the exported SVG.
 
 ## [0.3.0] - 2026-12-29

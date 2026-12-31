@@ -59,7 +59,7 @@
   "gui": {
     "operation": "automatic",
     "button": "Enable the existing Fully automatic choice. Use the shared document operation and display the fitted result.",
-    "refitting": "When Basic reuses the same generated palette and segmentation settings, keep the automatic regions and applied edits. Explicit segmentation still uses the selected settings.",
+    "refitting": "When Basic reuses the same generated palette and segmentation settings, keep the automatic regions and applied edits. If palette analysis has replaced the region labels, rebuild the regions before fitting, even after cancelling a saved profile or requesting cached colors. Explicit segmentation still uses the selected settings.",
     "selectedSettings": "Keep selected controls distinct from committed document settings. Reopening a source preserves selected scalar controls but clears palette and resets background to native retained-load values. Include unsaved frontend selected controls with the next open request.",
     "uploadApi": "All POST operations use JSON. Open sends {name,bytes:base64,settings?}; there is one upload representation. Actual file limit remains 64 MiB; JSON wire limit 96 MiB. No old raw-body upload adapter.",
     "layout": "Keep the established black/white shadcn layout and Lucide icons. No decorative animation."

@@ -617,6 +617,21 @@ impl ImageDocument{
     fn merged_settings(&self,input:&Value)->Result<DocumentSettings,String>{let mut s=self.state.settings.to_json();let values=input.as_object().ok_or("Automatic processing requires controls with an extension.")?;for(k,v)in values{s.insert(k.clone(),v.clone());}read_document_settings(&Value::Object(s)).map_err(|e|e.to_string())}
     fn batch_settings(&self,controls:&BatchControls)->Result<DocumentSettings,String>{let mut s=self.state.settings.to_json();for (k,v) in &controls.overrides{s.insert(k.clone(),v.clone());}for(k,v)in [("advanced",json!(controls.advanced)),("category",json!(controls.category)),("quality",json!(controls.quality)),("paletteMode",json!(controls.palette_mode)),("backgroundMode",json!(controls.background_mode)),("palette",json!(controls.palette)),("background",json!([1,1,1,1]))]{s.insert(k.into(),v);}read_document_settings(&Value::Object(s)).map_err(|e|e.to_string())}
     fn selected_palette(&self,count:usize)->Vec<f32>{self.state.palettes[count].chunks_exact(4).flat_map(|c|c.iter().rev().map(|v|(((*v as f64*65535.0+0.5).floor())/65535.0) as f32)).collect()}
+    /// Palette analysis publishes tentative labels before each progress callback.
+    /// Even an interrupted analysis can replace the editor's last region map.
+    pub fn analyze_palette_for_output(&mut self, input: &Value, mut observer: Option<&mut DocumentObserver>) -> Result<TaskResult, String> {
+        let mut published = false;
+        let mut result = self.run_task("palette", input, Some(&mut |progress, state| {
+            published = true;
+            observer.as_deref_mut().map_or(Ok(()), |notify| notify(progress, state))
+        }));
+        if published {
+            self.state.stage_keys.segmentation.clear();
+            self.region_palette = None;
+            if let Ok(task) = &mut result { task.state.stage_keys.segmentation.clear(); }
+        }
+        result
+    }
     /// Palette analysis publishes intermediate region labels. A preview must keep
     /// those labels out of the active segmentation and its undo history.
     pub fn preview_palette(&mut self, input: &Value, count: usize) -> Result<Vec<f32>, String> {

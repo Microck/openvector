@@ -288,7 +288,6 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
     let advanced = input["advanced"].as_bool().unwrap_or(false);
     let mut selected_count = input_count(&input, *committed_count);
     let mut palette_ready = false;
-    let mut new_palette = !input["paletteEncoding"].is_null();
     // Smoothing operates on the committed segmentation, even when its cache
     // key is stale. Running segmentation here silently discards native edits.
     // Basic mode 0 selects the two-color candidate, not a retained fixed palette.
@@ -299,11 +298,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
         let mut count = if mode == 0 || !advanced { 2 } else { input["count"].as_u64().filter(|count| (2..=24).contains(count)).ok_or("Choose a color count from 2 to 24.")? as usize };
         let upper = if !advanced && mode != 0 { 12 } else { count };
         input["lower"] = json!(count); input["upper"] = json!(upper);
-        let result = document.run_task("palette", &input, Some(&mut *observer))?;
-        if result.did_work && result.state.status == 2 { return Err(CANCEL_TASK.into()); }
-        // Basic asks for the two-color palette again on Next. Reading it from
-        // the cache leaves the committed regions and their edits intact.
-        new_palette = result.did_work;
+        document.analyze_palette_for_output(&input, Some(observer))?;
         *committed_count = selected_count;
         if !advanced { for candidate in 3..=upper { if document.state().scores[candidate] < document.state().scores[count] { count = candidate; } } }
         let palette = document.state().palettes.get(count).filter(|palette| !palette.is_empty()).ok_or("Color analysis did not produce the selected palette.")?;
@@ -319,7 +314,7 @@ fn process(document: &mut ImageDocument, stage: &str, mut input: Value, committe
     if stage != "palette" {
         // Continuing a fit consumes the committed region map, including its local
         // paints. An explicit segmentation request still applies the chosen palette.
-        let reuse_regions = !new_palette
+        let reuse_regions = (palette_ready || input["paletteEncoding"].is_null())
             && document.state().stage_keys.segmentation == openvector::document_controls::document_segmentation_key(&settings);
         let stages: &[&str] = match stage {
             "segmentation" => &["segmentation"],
@@ -480,6 +475,31 @@ fn bitmap_export(document: &mut ImageDocument, path: &Path, format: &str, scale:
     })();
     if result.is_err() { if let Err(error) = std::fs::remove_file(&temporary) { return Err(format!("{}; cannot remove temporary bitmap: {error}", result.unwrap_err())); } }
     result
+}
+
+#[test]
+fn fitting_after_palette_analysis_restores_region_colors() {
+    let pixels: Vec<u8> = (0..96).flat_map(|y| (0..128).flat_map(move |x| {
+        let gray = if (16..112).contains(&x) && (16..80).contains(&y) { 224 } else { 32 };
+        [gray, gray, gray, 255]
+    })).collect();
+    let mut document = openvector::palette::CoreSession::default().create_document();
+    document.set_source(128, 96, &pixels, false, 0.).unwrap();
+    let auto = document.run_automatic(&json!({"extension": ".png"})).unwrap();
+    assert_eq!(auto.settings.palette_mode, 0);
+
+    // Keep the palette key while requesting a count outside Automatic's cached range.
+    let basic = Value::Object(auto.settings.to_json());
+    let mut advanced = basic.clone();
+    advanced["advanced"] = json!(true);
+    advanced["antiAlias"] = json!(auto.settings.category == 1);
+    advanced["paletteMode"] = json!(1);
+    advanced["count"] = json!(13);
+    process(&mut document, "palette", advanced, &mut 2, &mut None, &mut |_, _| Ok(())).unwrap();
+    assert_ne!(document.state().completed[13], 0);
+    process(&mut document, "fitting", basic, &mut 2, &mut None, &mut |_, _| Ok(())).unwrap();
+    let editor = document.begin_editing_for_output().unwrap();
+    assert_eq!(editor.bgra, pixels);
 }
 
 #[test]
