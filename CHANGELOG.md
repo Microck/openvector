@@ -6,6 +6,18 @@ Dates are the GitHub release publication dates in UTC.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+### Changed
+
+- Automatic tracing now distinguishes JPEG compression noise from smooth shading, reducing stray colors and bands in logos and illustrations.
+- Curves join more smoothly where an outline crosses between colors.
+
+### Fixed
+
+- Keep pencil edits when Basic mode reuses the same two-color palette.
+- Match the desktop preview of oval gradients to the exported SVG.
+
 ## [0.3.0] - 2026-12-29
 
 ### Changed
@@ -163,7 +175,8 @@ This initial desktop release did not include macOS downloads or an npm package.
 Its checks did not establish full reference parity or an entirely green strict
 native suite. See the [historical verification report](https://github.com/Microck/openvector/blob/v0.0.0/docs/verification.md).
 
-[Unreleased]: https://github.com/Microck/openvector/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Microck/openvector/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Microck/openvector/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Microck/openvector/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Microck/openvector/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Microck/openvector/compare/v0.1.8...v0.2.0
