@@ -506,7 +506,8 @@ impl OpenVectorApp {
         let warning = if stage == "palette" && self.workflows.palette.customized {
             Some("Recalculating the palette will replace your customized colors.")
         } else if self.document.as_ref().is_some_and(|document| stage == "segmentation" && document.undo
-            || stage == "fitting" && document.has_applied_edits && document.stage_keys.segmentation != openvector::document_controls::document_segmentation_key(&self.settings)) {
+            || (stage == "fitting" || stage == "vectors" && !document.has_current_regions)
+                && document.has_applied_edits && document.needs_segmentation(&self.settings)) {
             Some("Recalculating the segmentation will discard your applied edits.")
         } else { None };
         if let Some(warning) = warning {
@@ -568,12 +569,15 @@ impl OpenVectorApp {
         }
         self.sync_automatic(false, cx);
     }
+    fn page_stale(&self, page: Page) -> bool {
+        self.document.as_ref().is_some_and(|document| page_needs_update(page, &self.settings, &document.stage_keys)
+            || page == Page::Segmentation && !document.has_current_regions)
+    }
     fn dirty_page(&self) -> bool {
         self.settings.advanced && self.wizard.page.update_stage().is_some() &&
-            self.document.as_ref().is_some_and(|document|
+            (self.page_stale(self.wizard.page) || self.document.as_ref().is_some_and(|document|
                 page_controls_changed(self.wizard.page, &self.settings, self.color_count,
-                    &document.settings, document.committed_count)
-                || page_needs_update(self.wizard.page, &self.settings, &document.stage_keys))
+                    &document.settings, document.committed_count)))
     }
     fn can_revert(&self) -> bool {
         self.changed_editing() || self.document.as_ref().is_some_and(|document|
@@ -592,8 +596,7 @@ impl OpenVectorApp {
         let page = active.then_some(self.wizard.page).filter(|page| page.update_stage().is_some());
         let checked = match page { Some(Page::Palette) => self.wizard.auto_palette,
             Some(Page::Segmentation) => self.wizard.auto_segmentation, Some(Page::Smoothing) => self.wizard.auto_vectorization, _ => false };
-        let stale = page != self.automatic.page() && page.is_some_and(|page|
-            self.document.as_ref().is_some_and(|document| page_needs_update(page, &self.settings, &document.stage_keys)));
+        let stale = page != self.automatic.page() && page.is_some_and(|page| self.page_stale(page));
         self.automatic.synchronize(page, checked, stale, changed, Instant::now());
         if self.busy || !self.pending.is_empty() || self.dialog.is_some() {
             self.automatic.suspend(); self.automatic_task = None; return;

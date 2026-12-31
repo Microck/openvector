@@ -294,6 +294,46 @@ fn advanced_entry_checkbox_revert_and_confirmation_use_real_worker(cx: &mut gpui
     });
 }
 
+/// Trying another color count and returning to the first one restores the
+/// segmentation key's palette, but the regions behind that key are gone.
+#[gpui::test]
+fn returning_to_a_cached_palette_rebuilds_regions_before_editing_or_smoothing(cx: &mut gpui::TestAppContext) {
+    let directory = Directory::new(); let source = directory.0.join("square.png");
+    image::RgbImage::from_fn(128, 96, |x, y| image::Rgb([if (16..112).contains(&x) && (16..80).contains(&y) { 224 } else { 32 }; 3])).save(&source).unwrap();
+    let (app, visual) = cx.add_window_view(|_, cx| OpenVectorApp::with_preferences(directory.0.join("gui.json"), cx).unwrap());
+    app.update_in(visual, |app, window, cx| {
+        app.wizard.auto_palette = false; app.wizard.auto_segmentation = false; app.wizard.auto_vectorization = false;
+        app.open(source, cx); finish(app, cx);
+        app.dispatch(Action::Advanced, window, cx); finish(app, cx);
+        let analyze = |app: &mut OpenVectorApp, count, cx: &mut Context<OpenVectorApp>| {
+            app.wizard.page = Page::Palette; app.color_count = count;
+            app.process("palette", Page::Palette, cx); finish(app, cx);
+        };
+        analyze(app, 2, cx);
+        app.process("segmentation", Page::Segmentation, cx); finish(app, cx);
+        app.dispatch(Action::Next, window, cx); finish(app, cx);
+        assert_eq!(app.wizard.page, Page::Editing);
+        let regions = edited_pixels(app);
+
+        analyze(app, 13, cx); analyze(app, 2, cx);
+        app.dispatch(Action::Next, window, cx); finish(app, cx);
+        assert_eq!(app.wizard.page, Page::Segmentation);
+        assert!(!page_needs_update(Page::Segmentation, &app.settings, &app.document.as_ref().unwrap().stage_keys));
+        assert!(app.dirty_page());
+        app.dispatch(Action::Next, window, cx); finish(app, cx);
+        assert_eq!(app.wizard.page, Page::Segmentation); assert!(!app.dirty_page());
+        app.dispatch(Action::Next, window, cx); finish(app, cx);
+        assert_eq!(app.wizard.page, Page::Editing);
+        assert_eq!(edited_pixels(app), regions);
+
+        analyze(app, 14, cx); analyze(app, 2, cx);
+        app.wizard.page = Page::Smoothing;
+        app.process("vectors", Page::Smoothing, cx); finish(app, cx);
+        assert!(app.document.as_ref().unwrap().has_current_regions);
+        assert!(app.document.as_ref().unwrap().vectors.is_some());
+    });
+}
+
 fn edited_pixels(app: &OpenVectorApp) -> Vec<u8> {
     app.document.as_ref().unwrap().segments.as_ref().unwrap().as_bytes(0).unwrap().to_vec()
 }

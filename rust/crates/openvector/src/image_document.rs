@@ -205,6 +205,10 @@ impl ImageDocument{
     }
     /// Explicit saved checkpoint presence, distinct from applied segmentation edits.
     pub fn has_committed_edits(&self)->bool{self.committed_editing.as_ref().is_some_and(|checkpoint|!checkpoint.undo.is_empty())}
+    /// False when palette analysis has replaced the committed region map with
+    /// tentative labels. The segmentation stage key keeps its native value
+    /// then, so a matching key alone does not prove that the regions exist.
+    pub fn has_current_regions(&self) -> bool { self.region_palette.is_some() }
     pub fn has_applied_edits(&self)->bool{!self.state.stage_keys.segmentation_edits.is_empty()}
     pub fn editing_changed(&self)->bool{self.editor.as_ref().is_some_and(|editor|!editor.matches_active_checkpoint(self.committed_editing.as_ref()))}
     fn save_editing_checkpoint(&mut self){self.committed_editing=self.editor.as_ref().map(|editor|editor.history_checkpoint())}
@@ -350,7 +354,7 @@ impl ImageDocument{
         let c=analysis.image_analysis.classification;let p=analysis.palette_analysis.classification;self.state.classification=DocumentClassification{category:c.image_type as i32,quality:c.quality as i32,palette_mode:p.mode as i32,color_count:p.color_count as i32};self.finish_cancellable_task(settings.clone());Ok(TaskResult{did_work:true,settings,state:self.snapshot(),analysis:Some(analysis)})
     }
     pub fn segment(&mut self,input:&Value,observer:Option<&mut DocumentObserver>)->Result<DocumentSnapshot,String>{let settings=read_document_settings(input).map_err(|e|e.to_string())?;self.segment_settings(settings,PaintSelection::Configured,input["paletteEncoding"].as_str(),observer)?;Ok(self.snapshot())}
-    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection!=PaintSelection::Configured || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
+    fn segment_settings(&mut self,settings:DocumentSettings,selection:PaintSelection,encoding:Option<&str>,mut observer:Option<&mut DocumentObserver>)->Result<(),String>{if matches!(settings.palette_mode,0|1)&&settings.palette.is_empty(){return Err("Fixed document segmentation needs at least one palette color.".into())}let retain_automatic_colors=selection!=PaintSelection::Configured || match encoding{Some("straight")=>false,Some("premultiplied")=>true,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>self.automatic_palettes.iter().any(|(mode,palette)|*mode==settings.palette_mode&&*palette==settings.palette)};let parameters=Self::parameters(&settings,"segmentation")?;if parameters["Shared::is_anti_aliased"].as_f64()!=Some(0.0)&&(self.state.original.width<2||self.state.original.height<2){return Err("Anti-alias document segmentation needs dimensions of at least 2 by 2.".into())}self.begin_task();self.apply_profile(&settings,parameters);let key=document_segmentation_key(&settings);let work=!self.has_current_regions()||selection!=self.paint_selection||key!=self.state.stage_keys.segmentation||(encoding.is_some()&&retain_automatic_colors!=self.segmentation_palette_premultiplied);self.state.stage_keys.segmentation=key;
         if work {
             self.paint_selection = selection;
             self.segmentation_palette_premultiplied = retain_automatic_colors;
@@ -550,7 +554,7 @@ impl ImageDocument{
         Ok(())
     }
     pub fn run_task(&mut self,stage:&str,input:&Value,observer:Option<&mut DocumentObserver>)->Result<TaskResult,String>{self.run_task_with_paints(stage,input,PaintSelection::Configured,observer)}
-    fn run_task_with_paints(&mut self,stage:&str,input:&Value,selection:PaintSelection,observer:Option<&mut DocumentObserver>)->Result<TaskResult,String>{if stage=="classification"{return self.classify(input)}let settings=read_document_settings(input).map_err(|e|e.to_string())?;let mut work=self.key(stage,&settings)?!=self.current_key(stage);if stage=="segmentation"{work|=selection!=self.paint_selection;match input["paletteEncoding"].as_str(){Some("straight")=>work|=self.segmentation_palette_premultiplied,Some("premultiplied")=>work|=!self.segmentation_palette_premultiplied,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>{}}}let range=if stage=="palette"{Some(Self::palette_range(input)?)}else{None};if let Some((lower,last))=range{work|=(lower..=last).any(|n|self.state.completed[n]==0)}if !work{if stage=="palette"{self.state.settings=settings.clone();self.save_editing_checkpoint()}}else{match stage{"palette"=>{let (lower,last)=range.unwrap();self.analyze_settings(settings.clone(),lower,last,observer)?},"segmentation"=>self.segment_settings(settings.clone(),selection,input["paletteEncoding"].as_str(),observer)?,"smoothing"=>self.smooth_settings(settings.clone(),observer)?,_=>self.fit_settings(settings.clone(),observer)?}}Ok(TaskResult{did_work:work,settings,state:self.snapshot(),analysis:None})}
+    fn run_task_with_paints(&mut self,stage:&str,input:&Value,selection:PaintSelection,observer:Option<&mut DocumentObserver>)->Result<TaskResult,String>{if stage=="classification"{return self.classify(input)}let settings=read_document_settings(input).map_err(|e|e.to_string())?;let mut work=self.key(stage,&settings)?!=self.current_key(stage);if stage=="segmentation"{work|=!self.has_current_regions()||selection!=self.paint_selection;match input["paletteEncoding"].as_str(){Some("straight")=>work|=self.segmentation_palette_premultiplied,Some("premultiplied")=>work|=!self.segmentation_palette_premultiplied,Some(_)=>return Err("Palette encoding must be straight or premultiplied.".into()),None=>{}}}let range=if stage=="palette"{Some(Self::palette_range(input)?)}else{None};if let Some((lower,last))=range{work|=(lower..=last).any(|n|self.state.completed[n]==0)}if !work{if stage=="palette"{self.state.settings=settings.clone();self.save_editing_checkpoint()}}else{match stage{"palette"=>{let (lower,last)=range.unwrap();self.analyze_settings(settings.clone(),lower,last,observer)?},"segmentation"=>self.segment_settings(settings.clone(),selection,input["paletteEncoding"].as_str(),observer)?,"smoothing"=>self.smooth_settings(settings.clone(),observer)?,_=>self.fit_settings(settings.clone(),observer)?}}Ok(TaskResult{did_work:work,settings,state:self.snapshot(),analysis:None})}
     pub fn source_alpha_type(&mut self)->u8{*self.source_alpha_type.get_or_insert_with(||{let mut kind=0;for p in self.state.original.bgra.chunks_exact(4){if p[3]>0&&p[3]<255{return 2}if p[3]==0{kind=1}}kind})}
     pub fn run_export(&mut self,save:impl FnOnce(&mut dyn FnMut(i32)->Result<(),String>)->Result<u32,String>)->Result<DocumentSnapshot,String>{
         if !self.state.fitting.as_ref().is_some_and(|f|f.complete){return Err("Document export needs completed fitted geometry.".into())}
@@ -619,17 +623,15 @@ impl ImageDocument{
     fn selected_palette(&self,count:usize)->Vec<f32>{self.state.palettes[count].chunks_exact(4).flat_map(|c|c.iter().rev().map(|v|(((*v as f64*65535.0+0.5).floor())/65535.0) as f32)).collect()}
     /// Palette analysis publishes tentative labels before each progress callback.
     /// Even an interrupted analysis can replace the editor's last region map.
+    /// Drop the committed regions, but keep the segmentation stage key: native
+    /// analysis leaves it unchanged.
     pub fn analyze_palette_for_output(&mut self, input: &Value, mut observer: Option<&mut DocumentObserver>) -> Result<TaskResult, String> {
         let mut published = false;
-        let mut result = self.run_task("palette", input, Some(&mut |progress, state| {
+        let result = self.run_task("palette", input, Some(&mut |progress, state| {
             published = true;
             observer.as_deref_mut().map_or(Ok(()), |notify| notify(progress, state))
         }));
-        if published {
-            self.state.stage_keys.segmentation.clear();
-            self.region_palette = None;
-            if let Ok(task) = &mut result { task.state.stage_keys.segmentation.clear(); }
-        }
+        if published { self.region_palette = None; }
         result
     }
     /// Palette analysis publishes intermediate region labels. A preview must keep

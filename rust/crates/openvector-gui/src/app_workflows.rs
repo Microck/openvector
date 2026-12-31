@@ -533,7 +533,7 @@ impl OpenVectorApp {
                     let profile = apply_advanced_profile(Some(&self.current_profile()), &selected, self.batch.is_some())?;
                     if !confirmed_profile && self.batch.is_none() {
                         let palette_changes = profile.settings.palette_mode != 2 && self.workflows.palette.customized;
-                        let edits_change = run && self.document.as_ref().is_some_and(|document| document.has_applied_edits && document.stage_keys.segmentation != openvector::document_controls::document_segmentation_key(&profile.settings));
+                        let edits_change = run && self.document.as_ref().is_some_and(|document| document.has_applied_edits && document.needs_segmentation(&profile.settings));
                         if palette_changes || edits_change {
                             self.dialog = Some(Dialog::Form(Form::Confirm("Applying this profile will recalculate the image and replace customized colors or applied segmentation edits.".into(), WorkflowAction::ApplyProfileAccepted(name, run))));
                             return Ok(());
